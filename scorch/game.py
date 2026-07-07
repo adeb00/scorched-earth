@@ -139,6 +139,10 @@ class GameState:
         self.plasma_rings = []          # plasma grow->shrink rings (FUN_3f76_03bd)
         self.death_fountains = []       # rising tank-death debris (FUN_3ef5_029a:60-77)
         self.throe_fx = []              # death-throe animations (FUN_271b_0005 roulette, #21)
+        # Staged tank-death FX (death.step_queue): FIFO of pending death sequences,
+        # each played throe -> climb -> grave blast, ONE at a time -- the
+        # frame-driven analogue of the binary's blocking FUN_3ef5_029a call.
+        self.death_queue = []
         self.flashes = []               # full-screen palette flashes (lightning)
         # 51-frame status-bar shield SWATCH fade (FUN_4191_0034 collapse / _0455
         # activate): {player_index: {"dir": +1 arm-in / -1 collapse-out, "frame"}}.
@@ -168,6 +172,7 @@ class GameState:
         self._digger_cycle = 0                        # frames left of trail cycle
         self._digger_step = 0                         # accumulated trail rotation
         self._explo_band_active = False               # red ramp currently loaded?
+        self._death_pulse = None       # 40-tick victim-colour flash (271b:03b5)
         # Firewall fire shimmer (FUN_1dbc_0874): a vertical flame wall whose flame
         # idx 8-11 / ember 0xE-0x12 / pulse idx 2 cycle every frame while active
         # (band 0xAA,0x14).  No Firewall WEAPON exists in the recovered 48-item
@@ -260,6 +265,8 @@ class GameState:
         self.plasma_rings.clear()
         self.death_fountains.clear()
         self.throe_fx.clear()
+        self.death_queue.clear()
+        self._death_pulse = None
         self.flashes.clear()
         self.trace_marks.clear()
         self.shield_fades.clear()
@@ -623,20 +630,30 @@ class GameState:
         t = tank if tank is not None else self.current_shooter
         if t is None or not t.alive:
             return False
-        # deny the enemy the kill: no attacker is current when the tank is removed
+        # The binary's retreat runs the ASCENSION sequence (FUN_3ef5_029a), NOT
+        # the kill roulette: the tank leaves with the rising 0x60c3 figure and
+        # its grave blast, gets NO kill award and NO throe (its in-play flag is
+        # cleared at 029a:53 before the sweep at :98).  The retreat cleanup also
+        # zeroes the current firer (FUN_33a1_0e84.c:18-19), so collateral kills
+        # of the ascension blast award to NO ONE -- mirrored by nulling
+        # current_shooter before the staged blast lands.
         self.current_shooter = None
-        damage.kill_tank(self, t)               # alive=False + death/explosion; 0 pts
+        t.alive = False
+        t.health = 0
+        death.retreat_sequence(self, t)
         # advance the round.  In SEQUENTIAL/SYNCHRONOUS the SETTLE phase runs the
         # post-event settle then _begin_turn / _end_round; in SIMULTANEOUS the
         # live loop already advances on its own clock (the tank is now dead, so the
         # win check / per-tank loop simply skips it), so only the turn-based loops
         # need the phase nudge.
         if self.cfg.play_mode == C.PLAYMODE_SEQUENTIAL:
-            if self._win_check():
-                self._end_round()
-            else:
-                self.awaiting_human = False
-                self.phase = SETTLE
+            # No immediate win check: the staged death FX (state.death_queue) must
+            # play out and the grave blast must LAND (it can damage/kill
+            # neighbours) first, exactly as the binary's blocking FUN_3ef5_029a
+            # completes before its caller continues.  SETTLE holds while the queue
+            # drains, then its exit runs the same _win_check / _end_round.
+            self.awaiting_human = False
+            self.phase = SETTLE
         return True
 
     # ------------------------------------------------------------------- fire
@@ -806,11 +823,23 @@ class GameState:
             self._animate_effects()
             if not self.projectiles and not self.explosions and not self.beams \
                     and not self.plasma_rings and not self.death_fountains \
-                    and not self.throe_fx:
+                    and not self.throe_fx and not self.death_queue:
                 sfx.stop_fly()
                 self.phase = SETTLE
                 self._settle_done = False
         elif self.phase == SETTLE:
+            # Death FX enqueued OUTSIDE the FIRING phase (a retreat, a fall/burial
+            # kill during the settle itself) still have to play out -- and their
+            # grave blast must LAND (it damages neighbours) -- before the settle
+            # completes and any round-end decision runs, exactly as the binary's
+            # blocking FUN_3ef5_029a finishes before its caller continues.  Hold
+            # SETTLE and drive the effect tick here (it is otherwise only driven
+            # by FIRING/SYNC/SIM); re-settle afterwards for the new crater.
+            if self.death_queue or self.death_fountains or self.throe_fx \
+                    or self.explosions:
+                self._animate_effects()
+                self._settle_done = False
+                return
             if not getattr(self, "_settle_done", False):
                 self._do_settle()
                 self._settle_done = True
@@ -955,7 +984,7 @@ class GameState:
             self._step_flight()
         self._animate_effects()
         if self.projectiles or self.explosions or self.beams or self.plasma_rings \
-                or self.death_fountains or self.throe_fx:
+                or self.death_fountains or self.throe_fx or self.death_queue:
             return
         # let the post-volley beat play out so the last detonation is visible
         if self.timer > 0:
@@ -1060,7 +1089,9 @@ class GameState:
         # batteries to bring it back above 90.
         for t in self.tanks:
             self._battery_auto_trigger(t)
-        if self._win_check():
+        # A pending staged death still owes its grave blast (damage!): the round
+        # cannot end until the queue drains, or the blast would never land.
+        if not self.death_queue and self._win_check():
             self._end_round()
             return
         # AI cadence: re-aim + fire when the previous shell has cleared and the
@@ -1705,19 +1736,26 @@ class GameState:
         self.death_fountains = [f for f in self.death_fountains if f["y"] >= f["top"]]
 
     # ---- death-throe animations (the FUN_271b_0005 rand(11) roulette, #21) ----
-    THROE_LIFE = {"spiral": 46, "ring": 40, "geyser": 40, "sparkle": 46, "sink": 34}
+    # Kinds re-anchored to the byte decode (scorch-re/notes_death_throe_roulette.md
+    # s.2.4 + the 2026-07-07 case-body disassemblies): ball = case 4 expanding
+    # blue-white ball; spiral = case 5 (271b:0543 cos/sin stroke spiral); sparkle
+    # = case 6 dissolve shower (25a0:0081); fireworks = case 7 "6 launches +
+    # shimmer" (2d4f:0258); sink = case 8; ring = case 9 expanding trig rings;
+    # debris = case 10 hull-piece ballistic scatter (49d4:0177 stroke buffer ->
+    # 37d2:0392).  The former geyser kind was a misassigned reading and is gone.
+    THROE_LIFE = {"ball": 60, "spiral": 46, "sparkle": 46, "ring": 40,
+                  "fireworks": 56, "sink": 34, "debris": 50}
 
-    def add_throe(self, kind, x, y, color):
+    def add_throe(self, kind, x, y, color, life=None):
         """Spawn one death-throe animation of `kind` at (x, y) in palette `color`
-        (the dying tank's colour).  The geometry is RECONSTRUCTED to the decoded
-        visual CHARACTER of each FUN_271b_0005 case (the handlers are partly
-        FP-mangled, see [[scorch-death-throes]]): spiral (Archimedean, case 5), ring
-        (radial starburst, case 9), geyser (6 rising plumes, case 7), sparkle
-        (particle shower, case 6), sink (collapse, case 8).  render._draw_throe_fx
-        draws it from `frame`; sparkle carries explicit particles."""
+        (the dying tank's colour).  Geometry is RECONSTRUCTED to the decoded case
+        entries (several case bodies are FP-mangled/undecompiled);
+        render._draw_throe_fx draws from `frame`.  `life` overrides THROE_LIFE
+        (case 4's rand(6)+5 expansion steps).  fireworks/sparkle carry shimmer
+        particles; debris carries chunkier, slower hull fragments."""
         e = {"kind": kind, "x": int(x), "y": int(y), "color": int(color),
-             "frame": 0, "life": self.THROE_LIFE.get(kind, 40)}
-        if kind == "sparkle":
+             "frame": 0, "life": int(life) if life else self.THROE_LIFE.get(kind, 40)}
+        if kind in ("fireworks", "sparkle"):
             parts = []
             for _ in range(36):
                 ang = self.rng.pick(360) * math.pi / 180.0
@@ -1725,17 +1763,28 @@ class GameState:
                 parts.append([float(x), float(y),
                               spd * math.cos(ang), spd * math.sin(ang) - 2.4])
             e["parts"] = parts
+        elif kind == "debris":
+            # 14 hull fragments on slower ballistic arcs (case 10; count and
+            # kinematics RECONSTRUCTED -- 37d2:0392 is FP-mangled).
+            parts = []
+            for _ in range(14):
+                ang = self.rng.pick(360) * math.pi / 180.0
+                spd = 0.6 + self.rng.pick(24) / 10.0
+                parts.append([float(x), float(y),
+                              spd * math.cos(ang), spd * math.sin(ang) - 3.0])
+            e["parts"] = parts
         elif kind == "sink":
             self.terrain.carve_circle(int(x), int(y), 11)   # the collapse pit
         self.throe_fx.append(e)
 
     def _step_throe_fx(self):
         """Advance each death-throe a frame; retire when it outlives its `life`.
-        Sparkle particles fall under gravity; the geometric throes (spiral/ring/
-        geyser/sink) are computed from `frame` in the renderer."""
+        Particle kinds (fireworks/sparkle shimmer, debris hull chunks) fall under
+        gravity; the geometric throes (ball/spiral/ring/sink) are computed from
+        `frame` in the renderer."""
         for e in self.throe_fx:
             e["frame"] += 1
-            if e["kind"] == "sparkle":
+            if e["kind"] in ("fireworks", "sparkle", "debris"):
                 for p in e["parts"]:
                     p[0] += p[2]
                     p[1] += p[3]
@@ -1777,6 +1826,36 @@ class GameState:
         self.beams = [b for b in self.beams if b["frame"] <= 8]
         self._step_plasma_rings()            # plasma grow->shrink ring sweep
         self._step_throe_fx()                # death-throe animations (#21)
+        self._step_death_queue()             # staged death sequences (LAST: observes
+                                             # the post-step lists, spawns same-tick)
+
+    def _step_death_queue(self):
+        """Advance the staged death FIFO (death.step_queue) and run the game-side
+        effects its signals request.  The award + die taunt fire HERE, at corpse
+        processing time -- the binary's sweep order (FUN_2a4a_23f8 ->
+        FUN_271b_0005 offsets 006d/009a), not at the health-zero instant."""
+        snd = self.cfg.is_on("SOUND")
+        for sig, payload in death.step_queue(self):
+            if sig == "award":
+                scoring.award_kill(self, self.current_shooter, payload)
+                _line = talk.die_taunt(payload, self.talk, self.rng)
+                if _line is not None:
+                    talk.set_speech(self, payload, _line, self.talk)
+            elif sig == "front":
+                # the 40-tick flash (271b:03b5): pulse the victim's palette entry
+                self._death_pulse = {"color": int(payload), "frame": 0}
+                sfx.play("throe_front", enabled=snd)
+            elif sig == "thud":
+                sfx.play("throe_thud", enabled=snd)
+            elif sig == "blast":
+                sfx.play("explosion", enabled=snd, size=payload)
+            elif sig == "sink":
+                sfx.play("sink", enabled=snd)
+            elif sig == "cookoff":
+                # the wreck bursts (hull-debris scatter): a small blast report
+                sfx.play("explosion", enabled=snd, size=18)
+            elif sig == "climb":
+                sfx.play("death", enabled=snd)
 
     def _tick_sky(self):
         """Age the sky-borne transient visuals every frame, regardless of phase:
@@ -1841,6 +1920,23 @@ class GameState:
         #    overlay (_draw_flash) remains; this makes the DAC band itself ramp so
         #    sky-indexed pixels whiten with the strike, matching the binary's path.
         self._tick_lightning_band()
+
+        # 3b) Death-flash pulse (FUN_271b_03b5, file 0x1df65): 40 ticks of the
+        #     dying tank's OWN palette register blinking (two video-helper calls
+        #     per tick on the colour base) while the rising tone plays.  The
+        #     port's analogue: alternate the victim's LUT entry between white
+        #     and its base each tick, restore at 40.
+        if self._death_pulse is not None:
+            p = self._death_pulse
+            idx = p["color"]
+            base_row = self._lut_base[idx]
+            if p["frame"] >= 40:
+                lut.set_band(idx, idx, [base_row])
+                self._death_pulse = None
+            else:
+                white = (255, 255, 255)
+                lut.set_band(idx, idx, [white if p["frame"] % 2 else base_row])
+                p["frame"] += 1
 
         # 4) Digger/tunneler trail glow cycle (band 0xAF..0xB8).  While a digger
         #    or sandhog is carving, FUN_352c_00c9.c:118 inits the 10-entry cycle
@@ -2016,20 +2112,18 @@ class GameState:
             self._firewall_band_active = False
 
     def on_tank_destroyed(self, victim, weapon=None):
-        """Death sequence (FUN_3ef5_029a): debris fountain + weapon-radius blast,
-        the death buzz, and a die-pool taunt.
+        """A tank died: stage its KILL ROULETTE throe (FUN_271b_0005).
 
-        `weapon` is the killing weapon Item, threaded from damage.kill_tank so
-        the death blast crater uses that weapon's effective radius (the binary's
-        DAT_5f38_120e[DAT_5f38_e344] at FUN_3ef5_029a.c:96).  When None (a
-        non-weapon kill: fall / burial / squash, or a kill from a path that never
-        latched a current weapon), death_sequence falls back to its fixed radius
-        (death.py:71), which is the prior fixed-18 behaviour."""
+        `weapon` (the killing weapon Item) is threaded from damage.kill_tank for
+        call-site compatibility; the roulette does not use it (the killing
+        shot's own explosion already happened, and the throe REPLACES the old
+        uniform weapon-radius "grave blast")."""
+        # Enqueue ONLY: the kill roulette (award, taunt, roll, case FX) runs when
+        # the queue PROCESSES this corpse -- the binary's dead-tank-sweep order
+        # (FUN_2a4a_23f8 -> FUN_271b_0005; notes_death_throe_roulette.md s.2-3).
+        # The ("award", tank) signal from death.step_queue drives the award and
+        # the die taunt in _step_death_queue below.
         death.death_sequence(self, victim, weapon)
-        sfx.play("death", enabled=self.cfg.is_on("SOUND"))
-        _line = talk.die_taunt(victim, self.talk, self.rng)
-        if _line is not None:
-            talk.set_speech(self, victim, _line, self.talk)
 
     # --------------------------------------------------------------- round end
     def _end_round(self):

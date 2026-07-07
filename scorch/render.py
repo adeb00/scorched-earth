@@ -600,10 +600,12 @@ class Renderer:
                     surf.set_at((px, py), body if kind == 2 else self._DEATH_TILE_GREY[kind])
 
     def _draw_throe_fx(self, surf, state):
-        """Draw the death-throe animations (#21): spiral / ring / geyser / sparkle /
-        sink, each computed from its frame.  Colours are shells of the dying tank's
-        own colour; RECONSTRUCTED geometry to the decoded character of each
-        FUN_271b_0005 case (see [[scorch-death-throes]])."""
+        """Draw the death-throe animations (#21): ball / ring / fireworks / sink,
+        each computed from its frame.  Kinds re-anchored to the byte decode
+        (scorch-re/notes_death_throe_roulette.md s.2.4: case 4 expanding
+        blue-white ball, case 7 fireworks 6-launches+shimmer, case 8 sink, case 9
+        expanding trig rings); the case bodies live in undecompiled segments, so
+        the stroke GEOMETRY is RECONSTRUCTED to those decoded entries/labels."""
         import math
         fx = getattr(state, "throe_fx", None)
         if not fx:
@@ -611,15 +613,24 @@ class Renderer:
         W, H = self.w, self.h
 
         def put(px, py, c):
+            # RECONSTRUCTED stroke weight: 2x2 blocks.  The pattern geometry is
+            # unchanged; a lone set_at on the port's 1024-wide field subtends a
+            # third of a mode-13h pixel and the strokes read as noise (the
+            # reported "only one death animation" -- throes drawn but illegible).
             ix, iy = int(px), int(py)
-            if 0 <= ix < W and 0 <= iy < H:
-                surf.set_at((ix, iy), c)
+            for ox in (0, 1):
+                for oy in (0, 1):
+                    x2, y2 = ix + ox, iy + oy
+                    if 0 <= x2 < W and 0 <= y2 < H:
+                        surf.set_at((x2, y2), c)
 
         for e in fx:
             kind, f, cx, cy = e["kind"], e["frame"], e["x"], e["y"]
             base = tuple(int(c) for c in self._active[e["color"]])
             hot = tuple(min(255, c + 90) for c in base)
-            if kind == "spiral":                          # Archimedean, case 5
+            if kind == "spiral":                          # case 5: stroke spiral
+                # 271b:0543 disassembled: Archimedean sweep via the cos/sin pair
+                # + vector strokes + particles.  Stroke geometry RECONSTRUCTED.
                 tmax = f * 0.5
                 th = 0.0
                 while th < tmax:
@@ -627,27 +638,57 @@ class Renderer:
                     put(cx + r * math.cos(th), cy - r * math.sin(th),
                         hot if int(th * 2) % 2 else base)
                     th += 0.32
-            elif kind == "ring":                          # radial starburst, case 9
+            elif kind == "sparkle":                       # case 6: dissolve shower
+                for p in e["parts"]:
+                    put(p[0], p[1], hot)
+                    put(p[0], p[1] - 1, base)
+            elif kind == "debris":                        # case 10: hull pieces
+                # chunky 2-stack fragments in the tank's colour over grey (the
+                # 49d4:0177 stroke buffer scattered by 37d2:0392; RECONSTRUCTED).
+                grey = (110, 110, 110)
+                for p in e["parts"]:
+                    put(p[0], p[1], base)
+                    put(p[0] + 1, p[1], grey)
+                    put(p[0], p[1] - 2, hot if (f + int(p[0])) % 3 == 0 else base)
+            elif kind == "ball":                          # case 4: expanding ball
+                # blue-white swatch per the decoded DAC setup 556b:0005(0xfe,
+                # 0x1e,0x1e,0x3f); radius grows with frame (rand(6)+5 steps drive
+                # `life`), soft filled disc.
+                rad = 2 + f * 0.9
+                bw_hot = (200, 200, 255)
+                bw_base = (120, 130, 220)
+                rr = 1
+                while rr <= int(rad):
+                    steps = max(8, int(rr * 4))
+                    for k in range(steps):
+                        a = k * 2 * math.pi / steps
+                        put(cx + rr * math.cos(a), cy - rr * math.sin(a),
+                            bw_hot if rr > rad - 3 else bw_base)
+                    rr += 2
+            elif kind == "ring":                          # case 9: expanding trig rings
                 rad = 3 + f * 1.7
                 for k in range(12):
                     a = k * math.pi / 6 + f * 0.04
                     ca, sa = math.cos(a), math.sin(a)
                     for rr in range(3, int(rad), 2):
                         put(cx + rr * ca, cy - rr * sa, hot if rr > rad - 6 else base)
-            elif kind == "geyser":                        # 6 rising plumes, case 7
-                top = cy - f * 4
-                for j in range(6):
-                    ox = int((j - 2.5) * 5)
-                    yy = cy
-                    while yy > top:
-                        put(cx + ox + (1 if int(yy) % 3 else -1), yy,
-                            hot if yy < top + 8 else base)
-                        yy -= 2
-            elif kind == "sparkle":                       # particle shower, case 6
-                for p in e["parts"]:
-                    put(p[0], p[1], hot)
-                    put(p[0], p[1] - 1, base)
-            elif kind == "sink":                          # collapse, case 8
+            elif kind == "fireworks":                     # case 7: 6 launches + shimmer
+                # first half of life: 6 rising launch streaks; second half: the
+                # shimmer particle burst (parts fall under game-side gravity).
+                half = e["life"] // 2
+                if f <= half:
+                    top = cy - f * 4
+                    for j in range(6):
+                        ox = int((j - 2.5) * 6)
+                        yy = cy
+                        while yy > top:
+                            put(cx + ox, yy, hot if yy < top + 8 else base)
+                            yy -= 3
+                else:
+                    for p in e["parts"]:
+                        put(p[0], p[1], hot)
+                        put(p[0], p[1] - 1, base)
+            elif kind == "sink":                          # case 8: sink into ground
                 for k in range(16):
                     sx = cx + (k - 8) * 2
                     sy = cy - 6 + ((f + k * 3) % 14)
