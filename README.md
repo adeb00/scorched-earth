@@ -62,6 +62,20 @@ End-of-round rankings, and the game-over screen with one of the original's war q
 pip install -r requirements.txt
 ```
 
+### macOS
+
+On CPython 3.9 through 3.13, `pip` installs a prebuilt pygame wheel and no extra
+steps are needed. On newer interpreters (3.14+) PyPI has no pygame wheel yet, so
+`pip` builds pygame from source, which needs the SDL2 headers first (roughly
+450 to 600 MB, per the [official build guide](https://www.pygame.org/wiki/MacCompile)):
+
+```bash
+brew install sdl2 sdl2_image sdl2_mixer sdl2_ttf pkg-config
+```
+
+Thanks to @js-compilatrum for reporting this
+([#1](https://github.com/DigitalCyberSoft/scorchedearth-python/issues/1)).
+
 ## Running
 
 ```bash
