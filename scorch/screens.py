@@ -617,6 +617,8 @@ class OptionsScreen(Screen):
 
                 def sp(i, c=self.cfg):
                     c.POINTER = tokens[i % len(tokens)]
+                    from . import joystick
+                    joystick.set_pointer_mode(c.POINTER)
                 p.add(Selector(x, y, row[2], tokens, gp, sp, w=300)); y += 24
             elif kind == "int":
                 lo, hi = row[3], row[4]
@@ -737,43 +739,100 @@ class OptionsScreen(Screen):
 
 
 class CalibrateScreen(Screen):
-    """Hardware -> ~Calibrate Joystick dialog (REMAINING_GAPS.md GAP 1).  Verbatim
-    text (all binary-read; file offsets in REMAINING_GAPS.md):
+    """Hardware -> ~Calibrate Joystick dialog (REMAINING_GAPS.md GAP 1; now
+    functional).  Verbatim original text (binary-read; file offsets in
+    REMAINING_GAPS.md):
         Calibrate Joystick           (title, 0x58b0b)
         Center joystick and press    (0x58dad)
         the fire button.             (0x58dc7)
         (Press any key to cancel.)   (0x58dd8)
-    The port has no real joystick path, so this is a display+cancel stub: ANY key
-    (per the verbatim cancel line) or a click on ~Cancel / outside dismisses it
-    with 'pop'.  The using-function for the original dialog is UNRESOLVED this
-    pass (catalog 17's FUN_1000_05ef attribution is wrong -- that is a
-    float-to-ASCII formatter; REMAINING_GAPS.md GAP 1 L166-173); only the four
-    strings and the layout are FACT.
+    Protocol (FUN_583d_0005 detect + the dialog's center/range measurement):
+      - detect the stick; absent -> "No joystick detected." (FUN_583d_0005
+        returns 0 present / 0xffff absent).
+      - CENTER phase: average the last ~12 resting axis reads; a fire-button
+        press (falling edge) captures the center.
+      - RANGE phase: |raw-center| maxima are live-tracked while the user
+        moves; a second fire press stores the runtime calibration
+        (joystick.set_calibration), which the POINTER=Joystick cursor path
+        consumes (joystick.advance_pointer / FUN_54e7_0213).
+    Calibration is runtime-only: the original persists no joystick keys to
+    scorch.cfg (config schema: 0 hits), so neither does the port.
+    Any key cancels (verbatim cancel line).
+    [port-added text -- NO recovered string exists]: the phase-2 instruction
+    and the no-joystick notice; marked as such in the labels.
     """
     opaque = False
 
-    def __init__(self, cfg, w, h):
+    def __init__(self, cfg, w, h, joy=None):
         self.cfg = cfg
         self.w, self.h = w, h
         self.panel = Panel(w // 2 - 160, h // 2 - 70, 320, 140,
                            "Calibrate Joystick", cancel_action="pop")
         x = self.panel.rect.x + 20
         y = self.panel.rect.y + 36
-        self.panel.add(Label(x, y, "Center joystick and press")); y += 22
-        self.panel.add(Label(x, y, "the fire button.")); y += 26
-        self.panel.add(Label(x, y, "(Press any key to cancel.)")); y += 28
+        self._instr1 = self.panel.add(Label(x, y, "Center joystick and press"))
+        y += 22
+        self._instr2 = self.panel.add(Label(x, y, "the fire button."))
+        y += 26
+        self.panel.add(Label(x, y, "(Press any key to cancel.)"))
+        y += 28
         self.panel.add(Button(self.panel.rect.centerx - 32,
                               self.panel.rect.bottom - 28, "~Cancel", "pop",
                               default=True))
+        from . import joystick
+        # `joy` is a test seam: the screen takes the device it calibrates.
+        self.joy = joy if joy is not None else joystick.detect()
+        self._pop = False
+        if self.joy is None:
+            self.phase = "absent"
+            self._instr1.label = "[port-added] No joystick detected."
+            self._instr2.label = ""
+        else:
+            self.phase = "center"
+            self.samples = []
+            self.prev_fire = False
+            self.cal = joystick.Calibration(present=True)
+            self._max_dx = 0.0
+            self._max_dy = 0.0
 
     def handle(self, e):
+        if self._pop:
+            return "pop"
         # "(Press any key to cancel.)": any KEYDOWN dismisses, not only Esc.
         if e.type == pygame.KEYDOWN:
             return "pop"
         return self.panel.handle(e)
 
     def update(self, dt):
-        pass
+        if self.phase not in ("center", "range"):
+            return
+        x, y = self.joy.axes()
+        fire = self.joy.fire_down()
+        edge = fire and not self.prev_fire
+        self.prev_fire = fire
+        if self.phase == "center":
+            self.samples.append((x, y))
+            del self.samples[:-12]
+            if edge:
+                n = len(self.samples)
+                self.cal.center_x = sum(s[0] for s in self.samples) / n
+                self.cal.center_y = sum(s[1] for s in self.samples) / n
+                self.phase = "range"
+                self._instr1.label = "[port-added] Move joystick to the limits,"
+                self._instr2.label = "[port-added] then press the fire button."
+        elif edge:
+            # range = the user's demonstrated stick travel (|raw-center| max);
+            # deflect() maps that travel to full cursor deflection -- the
+            # original's "move the stick around" gain semantics.
+            self.cal.range_x = max(self._max_dx, 0.1)
+            self.cal.range_y = max(self._max_dy, 0.1)
+            from . import joystick
+            joystick.set_calibration(self.cal)
+            self._pop = True
+        else:
+            # live-track the demonstrated deflection range while the user moves
+            self._max_dx = max(self._max_dx, abs(x - self.cal.center_x))
+            self._max_dy = max(self._max_dy, abs(y - self.cal.center_y))
 
     def draw(self, surf):
         self.panel.draw(surf, dim_bg=True)

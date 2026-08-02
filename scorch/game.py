@@ -4,7 +4,7 @@ Mirrors FLOW.md sections 3-7:
   round loop  FUN_33a1_05ee : terrain gen -> tank placement -> turn loop by
               PLAY_MODE -> survival award -> e342++ -> rankings + shop
   turn loop   FUN_33a1_06eb : advance firing order e4f6 (skip dead +0x18),
-              human (caseD_1e) vs AI (FUN_21b5_0003) -> fire   (SEQUENTIAL)
+              AI (caseD_1e) vs human (FUN_21b5_0003) -> fire   (SEQUENTIAL)
   sync loop   FUN_4249_000f : every alive player picks power/angle/weapon, THEN
               all shots fire at once; the volley flies together; survivors
               re-aim each volley (catalog 04 s.6.1, 13 s.1.4)   (SYNCHRONOUS)
@@ -113,6 +113,11 @@ class GameState:
         self.explosions = []           # visual fireballs {x,y,maxr,frame,dirt}
         self.beams = []                # laser beams {pts, frame}
         self.last_landing = None       # DAT_5f38_e346/e348 (Tosser)
+        # DAT_5f38_e1e4/e1e6: far pointer to the tank the CURRENT/LAST flight
+        # directly hit (set during flight, FUN_2a4a_1349.c:105; cleared at the
+        # next shot launch).  Read by the Tosser's turn-end bracket
+        # (FUN_4b6b_00fe.c:84-93) as the forced-target override.
+        self.direct_hit_tank = None
         self.firing_order = []         # DAT_5f38_e4f6
         self.fire_index = 0            # DAT_5f38_e4f4
         self.phase = PLACE
@@ -685,6 +690,9 @@ class GameState:
         # ERRATIC re-rolls the live wall sub-mode PER SHOT (FUN_2a4a_0b1f.c:197-198);
         # do it at fire time so this shot's flight sees a freshly picked sub-mode.
         self._reroll_erratic()
+        # A new flight starts: the direct-hit latch (DAT_5f38_e1e4/e1e6) is
+        # cleared so the Tosser's bracket reads THIS flight's hit, not a stale one.
+        self.direct_hit_tank = None
         # Stash the launch height for the POS flight-tone pitch -- the binary saves
         # it (DAT_5f38_ce96) in the fire entry FUN_2a4a_02f2 before the flight loop,
         # and FUN_2a4a_1349.c:163 reads (launch_y - cur_y)*8 + 1000.  The launch
@@ -1470,6 +1478,10 @@ class GameState:
                 wb.detonate(self, proj, x, y)           # no tank damage by design
                 proj.active = False
                 return
+            # Latch the directly-hit tank (DAT_5f38_e1e4/e1e6, set during the
+            # flight; FUN_2a4a_1349.c:105).  The Tosser's turn-end bracket reads
+            # it as the forced target (FUN_4b6b_00fe.c:84-93).
+            self.direct_hit_tank = tank
             damage.direct_hit(self, tank)               # instakill
             wb.detonate(self, proj, x, y)               # radial + crater
             proj.active = False

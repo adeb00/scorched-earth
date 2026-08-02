@@ -352,6 +352,10 @@ class App:
         pygame.init()
         pygame.display.set_caption("Scorched Earth - Python port")
         self.cfg = Config.load(_cfg_load_path())
+        # Sync the joystick pointer mode from the saved config (the Hardware
+        # menu selector keeps it live afterwards; joystick.set_pointer_mode).
+        from . import joystick
+        joystick.set_pointer_mode(self.cfg.POINTER)
         # `mayhem` give-all-weapons cheat (RECOVERED, port/CHEATS.md): a runtime
         # attribute, NOT a saved field, so it never leaks into scorch.cfg (save()
         # writes only declared dataclass fields).  GameState.new_game reads it.

@@ -637,5 +637,14 @@ def draw_cursor(surf):
         from . import sprites
         _CURSOR_CACHE = sprites.get_cursor((255, 255, 255), scale=1)
     cur, hot = _CURSOR_CACHE
-    x, y = pygame.mouse.get_pos()     # SCALED surfaces report logical coords already
+    # POINTER=Joystick: the software cursor moves from the calibrated stick
+    # (joystick.advance_pointer, FUN_54e7_0213 poll-then-redraw); hit-tests in
+    # ingame read peek_pointer_pos() so they track the drawn cursor.
+    from . import joystick
+    joystick.set_screen_size(surf.get_size())
+    if joystick.active():
+        joystick.advance_pointer()
+        x, y = joystick.peek_pointer_pos()
+    else:
+        x, y = pygame.mouse.get_pos()     # SCALED surfaces report logical coords already
     surf.blit(cur, (x - hot[0], y - hot[1]))

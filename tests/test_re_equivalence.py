@@ -940,6 +940,195 @@ def test_ai_tosser_opener():
     _assert_system(name, fail)
 
 
+def test_tosser_forced_target():
+    """FUN_4b6b_00fe.c:84-93 forced-target override: the last flight's
+    directly-hit tank (DAT_5f38_e1e4/e1e6) overrides the nearest-to-landing
+    pick when valid, alive, and NOT friendly (FUN_3a16_198d)."""
+    name = "9c.ai_tosser_forced_target"
+    cite = "FUN_4b6b_00fe.c:84-93 + FUN_3a16_198d (contract 0=friendly)"
+    gs = _fresh_state()
+    t = gs.add_player("T", ai_class=C.AI_TOSSER)
+    near = gs.add_player("N")                  # near the firing tank
+    land = gs.add_player("L")                  # nearest to the landing x
+    t.x, t.y = 200, 400
+    near.x, near.y = 195, 380                  # |200-195|=5 < |200-lx| -> OVERSHOT
+    land.x, land.y = 810, 400                  # nearest to lx=800; |200-810|=610
+                                               # >= |200-lx| -> NOT overshoot
+    t.angle, t.power = 60, 600
+    gs.last_landing = (800, 350)
+    # sanity: fresh states latch no direct-hit tank (game.py init)
+    assert gs.direct_hit_tank is None
+    n = 0
+    fail = 0
+
+    def _run(seed, hit):
+        gs.rng.seed(seed)
+        gs.direct_hit_tank = hit
+        ang, pw, _wp = ai._turn_tosser(gs, t)
+        return pw, ang
+
+    for seed in range(100):
+        n += 1
+        # 1) forced target = near: |200-195|=5 < |200-800|=600 -> power -= 10
+        pw, _ang = _run(seed, near)
+        if pw != 590:
+            fail += 1
+            _check(RESULTS, name, False,
+                   f"seed={seed} pw={pw} (expect 590: forced target near)")
+        # 2) same-team direct-hit target -> friendly test vetoes -> fallback
+        gs.cfg.TEAM_MODE = "STANDARD"
+        t.team_id = 0
+        near.team_id = 0
+        pw, _ang = _run(seed, near)
+        if pw == 590:
+            fail += 1
+            _check(RESULTS, name, False,
+                   f"seed={seed} pw={pw} (friendly forced target must be vetoed)")
+        gs.cfg.TEAM_MODE = "NONE"
+        # 3) dead direct-hit target -> fallback to nearest-to-landing
+        near.alive = False
+        pw, _ang = _run(seed, near)
+        if pw == 590:
+            fail += 1
+            _check(RESULTS, name, False,
+                   f"seed={seed} pw={pw} (dead forced target must be vetoed)")
+        near.alive = True
+        # 4) no latch -> fallback to nearest-to-landing
+        pw, _ang = _run(seed, None)
+        if pw == 590:
+            fail += 1
+            _check(RESULTS, name, False,
+                   f"seed={seed} pw={pw} (no latch must fall back)")
+    RESULTS.record(name, cite, n, fail, "forced-target override + vetoes")
+    _assert_system(name, fail)
+
+
+class _FakeJoyDev:
+    """Fake pygame joystick device (get_axis/get_button/get_name)."""
+
+    def __init__(self, ax0=0.0, ax1=0.0, btn=False):
+        self.axes = [ax0, ax1]
+        self.btn = btn
+
+    def get_axis(self, i):
+        return self.axes[i]
+
+    def get_button(self, b):
+        return self.btn
+
+    def get_name(self):
+        return "fake"
+
+
+def test_joystick_calibration():
+    """joystick.Calibration deflect + pointer advance (catalog 17 s.1.3:
+    FUN_583d_0005 detect, FUN_54e7_0213 poll-then-redraw cursor)."""
+    name = "9d.joystick_calibration"
+    cite = "catalog 17 s.1.3 (FUN_583d_0005 / FUN_54e7_0213)"
+    from scorch import joystick
+    n = 0
+    fail = 0
+
+    def _chk(ok, msg):
+        nonlocal n, fail
+        n += 1
+        if not ok:
+            fail += 1
+            _check(RESULTS, name, False, msg)
+
+    joystick.reset_for_tests()
+    cal = joystick.Calibration(center_x=0.1, center_y=-0.05,
+                               range_x=0.5, range_y=0.25, present=True)
+    _chk(cal.deflect(0.1, -0.05) == (0.0, 0.0), "at center -> no deflection")
+    dx, dy = cal.deflect(0.6, 0.2)
+    _chk(abs(dx - 1.0) < 1e-9 and abs(dy - 1.0) < 1e-9,
+         "full deflection clamped to 1.0")
+    dx, dy = cal.deflect(0.35, -0.05)
+    _chk(abs(dx - 0.5) < 1e-9 and dy == 0.0, "half x deflection")
+    cal0 = joystick.Calibration(range_x=0, range_y=-1)
+    _chk(cal0.deflect(0.0, 0.0) == (0.0, 0.0), "zero/negative range floored")
+    # pointer path: inactive without mode+stick+calibration
+    joystick.set_pointer_mode("Joystick")
+    _chk(not joystick.active(), "not active without a stick")
+    joystick.set_device(joystick.Joystick(_FakeJoyDev(ax0=0.1, ax1=-0.05)))
+    joystick.set_calibration(cal)
+    _chk(joystick.active(), "active with mode+stick+calibration")
+    joystick.set_screen_size((1024, 768))
+    joystick._cursor = [512, 384]
+    joystick.advance_pointer()                    # axes == center -> no move
+    _chk(joystick.peek_pointer_pos() == (512, 384), "centered axes: no drift")
+    joystick._cursor = [512, 384]
+    joystick._joy = joystick.Joystick(_FakeJoyDev(ax0=0.6, ax1=0.2))
+    joystick.advance_pointer()                    # (1.0, 1.0) * PX_PER_POLL
+    x, y = joystick.peek_pointer_pos()
+    _chk((x, y) == (517, 389), f"full deflection moves {joystick.PX_PER_POLL}px "
+         f"(got {x},{y})")
+    # clamp at the screen edge
+    joystick._cursor = [1023, 764]
+    joystick._joy = joystick.Joystick(_FakeJoyDev(ax0=0.6, ax1=0.2))
+    joystick.advance_pointer()
+    x, y = joystick.peek_pointer_pos()
+    _chk((x, y) == (1023, 767), f"clamped to screen (got {x},{y})")
+    RESULTS.record(name, cite, n, fail, "deflect + pointer advance")
+    _assert_system(name, fail)
+
+
+def test_calibrate_screen_protocol():
+    """CalibrateScreen: detect -> center capture -> range tracking -> store
+    (FUN_583d_0005 detect; runtime-only calibration, no cfg key)."""
+    name = "9e.calibrate_screen_protocol"
+    cite = "catalog 17 s.1.3 + verbatim strings (0x58b0b/0x58dad/0x58dc7/0x58dd8)"
+    import pygame
+    pygame.init()
+    from scorch import joystick, screens
+    n = 0
+    fail = 0
+
+    def _chk(ok, msg):
+        nonlocal n, fail
+        n += 1
+        if not ok:
+            fail += 1
+            _check(RESULTS, name, False, msg)
+
+    joystick.reset_for_tests()
+    dev = _FakeJoyDev(ax0=0.02, ax1=-0.03)
+    sc = screens.CalibrateScreen(config.Config(), 1024, 768,
+                                 joy=joystick.Joystick(dev))
+    _chk(sc.phase == "center", "starts in the center phase")
+    for _ in range(6):
+        sc.update(0.016)                          # resting samples
+    dev.btn = True
+    sc.update(0.016)                              # fire edge -> center captured
+    _chk(sc.phase == "range", "fire press advances to the range phase")
+    _chk(abs(sc.cal.center_x - 0.02) < 1e-9 and abs(sc.cal.center_y + 0.03) < 1e-9,
+         "center = mean of resting samples")
+    dev.btn = False
+    dev.axes = [0.5, 0.0]
+    sc.update(0.016)                              # track demonstrated travel
+    dev.axes = [-0.6, 0.4]
+    sc.update(0.016)
+    _chk(abs(sc._max_dx - 0.62) < 1e-9 and abs(sc._max_dy - 0.43) < 1e-9,
+         "range tracks |raw-center| maxima")
+    dev.btn = True
+    sc.update(0.016)                              # second fire -> store + pop
+    _chk(sc._pop, "second fire press closes the dialog")
+    _chk(joystick._cal.present
+         and abs(joystick._cal.center_x - 0.02) < 1e-9
+         and abs(joystick._cal.range_x - 0.62) < 1e-9,
+         "stored calibration reaches the joystick module")
+    _chk(sc.handle(pygame.event.Event(pygame.KEYDOWN)) == "pop",
+         "any key cancels (verbatim cancel line)")
+    # absent stick: immediate absent phase, any key pops
+    joystick.reset_for_tests()
+    sc2 = screens.CalibrateScreen(config.Config(), 1024, 768, joy=None)
+    _chk(sc2.phase == "absent", "no stick -> absent phase")
+    _chk(sc2.handle(pygame.event.Event(pygame.KEYDOWN)) == "pop",
+         "absent dialog cancels on any key")
+    RESULTS.record(name, cite, n, fail, "calibrate protocol")
+    _assert_system(name, fail)
+
+
 # ==========================================================================
 # Harness driver (pytest discovers test_* automatically; this runs them as a
 # plain assert+counter harness too, printing the equivalence table + totals).
@@ -957,6 +1146,9 @@ _TESTS = [
     test_palette,
     test_ai_moron_power,
     test_ai_tosser_opener,
+    test_tosser_forced_target,
+    test_joystick_calibration,
+    test_calibrate_screen_protocol,
 ]
 
 

@@ -528,7 +528,13 @@ def _turn_tosser(state, tank):                      # FUN_4b6b_0007 / _00fe / _0
         return _tosser_opener(state, tank, weapon)
 
     lx, ly = last                                    # FUN_4b6b_00fe: enemy nearest the landing x
-    target = _enemy_nearest_x(state, tank, lx)
+    # FUN_4b6b_00fe.c:84-93 forced-target override: if the last flight's
+    # directly-hit tank (DAT_5f38_e1e4/e1e6) is valid, alive, and reachable
+    # (FUN_3a16_198d friendly test), aim at THAT tank instead of the
+    # nearest-to-landing pick.  Cleared at each shot launch (game.fire).
+    target = getattr(state, "direct_hit_tank", None)
+    if target is None or not target.alive or _friendly(state, tank, target):
+        target = _enemy_nearest_x(state, tank, lx)
     if target is None:
         return _clamp_ang(tank.angle), _clamp_pow(tank.power), weapon
 

@@ -238,7 +238,11 @@ def _mouse_hold_keys(state):
     if left == right:                 # neither, or both (both = FIRE, not a ramp)
         return {}
     boxes = hud_hitboxes(state)
-    pos = pygame.mouse.get_pos()
+    # POINTER=Joystick: read the software cursor drawn by widgets.draw_cursor
+    # (joystick.peek_pointer_pos), so panel hits track the joystick cursor.
+    from . import joystick
+    pos = (joystick.peek_pointer_pos()
+           if joystick.active() else pygame.mouse.get_pos())
     extra = {}
     r = boxes.get("power")
     if r is not None and r.collidepoint(pos):
