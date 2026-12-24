@@ -122,6 +122,7 @@ async function unpack(msg) {
 function receive(msg) {
   if (msg.type === "key") {
     current = { key: msg.key, code: msg.code, seen: 0 };
+    invite("");
     mine.push(current);
     remember();
     history.replaceState(null, "", location.pathname);
@@ -144,7 +145,10 @@ function receive(msg) {
     $("shop-done").disabled = $("ranks-next").disabled = false;
     play("ui_beep");
     if (lobby) showLobby();
-    else if (!game) disconnect();
+    else if (!game) {
+      invite("");                     // that game is full, started or gone
+      disconnect();
+    }
   } else if (msg.type === "game" && !sameGame(msg)) {
     lobby = null;
     away = null;
@@ -603,8 +607,20 @@ function setup() {
       save();
       setup();
     });
+  invite(invitation);
   show("setup");
   listGames();
+}
+
+// After opening a friend's link, joining that game is the main button.
+let invitation = "";
+function invite(code) {
+  invitation = code;
+  $("invited").hidden = !code;
+  $("invited").parentElement.classList.toggle("invited", !!code);
+  $("to-join").textContent = code ? `Join game ${code}` : "Join game";
+  $("to-join").classList.toggle("go", !!code);
+  $("create").classList.toggle("go", !code);
 }
 
 // Ask the server how each saved game is doing.
@@ -640,16 +656,24 @@ $("name").oninput = () => {
 };
 $("create").onclick = () => connect({ type: "create", ...choices,
   computers: choices.computers.slice(0, art.maxTanks - choices.people) });
+function join(code) {
+  const known = mine.find((g) => g.code === code);
+  if (known) return resume(known.key);
+  connect({ type: "join", code, name: choices.name, icon: choices.icon });
+}
+$("to-join").onclick = () => {
+  if (invitation) return join(invitation);
+  $("code").value = "";
+  show("enter");
+  $("code").focus();
+};
+$("enter-back").onclick = () => setup();
 $("join").onsubmit = (event) => {
   event.preventDefault();
   const code = $("code").value.trim().toUpperCase();
   if (!code) return toast("Type the code your friend gave you.");
-  const known = mine.find((g) => g.code === code);
-  $("code").value = "";
   $("code").blur();
-  $("invited").hidden = true;
-  if (known) return resume(known.key);
-  connect({ type: "join", code, name: choices.name, icon: choices.icon });
+  join(code);
 };
 
 // --------------------------------------------------------------------- lobby
@@ -722,8 +746,8 @@ function openLink() {
   }
   const known = mine.find((g) => g.code === link.toUpperCase());
   if (known) return resume(known.key);
-  $("code").value = link.slice(0, 5);
-  $("invited").hidden = false;
+  invite(link.slice(0, 5).toUpperCase());
+  show("setup");
 }
 addEventListener("hashchange", openLink);
 setup();

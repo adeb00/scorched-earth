@@ -33,7 +33,9 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .picks { display: flex; flex-wrap: wrap; gap: 6px; }
 .picks canvas { display: block; } .picks button { min-width: 44px; padding: 0 10px; }
 #tanks button { padding: 0 6px; }
-.row { display: flex; gap: 6px; } #code { text-transform: uppercase; letter-spacing: .1em; }
+.choices { display: grid; gap: 8px; } .choices button { font-weight: 700; } .invited #to-join { order: -1; }
+#join { width: min(420px, 100%); margin: 0 auto; padding: 8px var(--r) 0 var(--l); }
+.row { display: flex; gap: 6px; } #code { text-transform: uppercase; letter-spacing: .1em; min-height: 52px; font-size: 22px; }
 #code::placeholder { text-transform: none; letter-spacing: 0; }
 #lobby-code { color: var(--mark); letter-spacing: .1em; user-select: text; -webkit-user-select: text; }
 #mine button { width: 100%; display: flex; align-items: center; gap: 8px; text-align: left; margin-bottom: 6px; }

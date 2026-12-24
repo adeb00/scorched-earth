@@ -19,10 +19,7 @@
 <body>
 
 <main id="setup" class="screen" hidden>
-  <header class="bar">
-    <h1>Scorched Earth</h1>
-    <button id="create" class="go">New game</button>
-  </header>
+  <header class="bar"><h1>Scorched Earth</h1></header>
   <div class="columns">
     <section>
       <label for="name">Your name</label>
@@ -32,12 +29,26 @@
       <p class="note">Based on Scorched Earth by Wendell Hicken. A private, non-commercial tribute.</p>
     </section>
     <section>
-      <label for="code">Join a friend's game</label>
-      <form id="join" class="row"><input id="code" placeholder="Game code" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false"><button class="go">Join</button></form>
-      <p id="invited" class="note" hidden>You have an invitation. Choose your name and tank, then tap Join.</p>
+      <h2>Game options</h2>
+      <div class="choices">
+        <button id="create">Start new game</button>
+        <button id="to-join">Join game</button>
+      </div>
+      <p id="invited" class="note" hidden>You have an invitation. Choose your name and tank, then join.</p>
       <div id="mine"></div>
     </section>
   </div>
+</main>
+
+<main id="enter" class="screen" hidden>
+  <header class="bar">
+    <button id="enter-back" class="quiet">Back</button>
+    <h1>Join game</h1>
+  </header>
+  <form id="join">
+    <label for="code">Type the code your friend gave you</label>
+    <div class="row"><input id="code" placeholder="Game code" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go"><button class="go">Join</button></div>
+  </form>
 </main>
 
 <main id="lobby" class="screen" hidden>
