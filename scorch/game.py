@@ -31,7 +31,6 @@ shell clears is a runtime quantity.  SIM_AI_RECOCK_DELAY is RECONSTRUCTED.
 """
 import math
 import os
-import random
 
 import numpy as np
 
@@ -94,11 +93,12 @@ TRIPLE_FAN_DEG = 5         # half-fan applied to the outer two barrels (RECONSTR
 
 
 class GameState:
-    def __init__(self, cfg, width, height):
+    def __init__(self, cfg, width, height, rng=None):
         self.cfg = cfg
         self.w = width
         self.h = height
-        self.rng = global_rng
+        # a server runs many games at once and gives each its own generator
+        self.rng = rng if rng is not None else global_rng
         self.terrain = Terrain(width, height)
         self.economy = Economy(cfg)
         self.tanks = []
@@ -205,9 +205,9 @@ class GameState:
     def add_player(self, name, ai_class=0, team_id=0, tank_icon=0):
         t = Tank(len(self.tanks), name, ai_class, team_id, tank_icon)
         # icon mobility: a wheelless icon is a fixed emplacement (no fuel,
-        # immobile) per SCORCH.DOC:L336-340.  screens.tank_icon_mobile is the
+        # immobile) per SCORCH.DOC:L336-340.  tank_icons.tank_icon_mobile is the
         # authority on which icons have wheels/treads.
-        from .screens import tank_icon_mobile
+        from .tank_icons import tank_icon_mobile
         t.mobile = tank_icon_mobile(tank_icon)
         self.tanks.append(t)
         return t
@@ -374,7 +374,7 @@ class GameState:
         for i in range(1, n):
             if xs[i] - xs[i - 1] < 15:
                 xs[i] = min(self.w - margin, xs[i - 1] + 15)
-        random.shuffle(xs)
+        self.rng.shuffle(xs)
         for t, x in zip(self.tanks, xs):
             t.x = x
             t.y = self.terrain.drop_to_footprint(x, t.half_width)   # FUN_4a4c_0fbf full-footprint drop
@@ -511,7 +511,7 @@ class GameState:
         order = list(range(len(self.tanks)))
         po = self.cfg.play_order
         if po == C.PLAYORDER_RANDOM:
-            random.shuffle(order)
+            self.rng.shuffle(order)
         elif po == C.PLAYORDER_LOSERS:
             order.sort(key=lambda i: self.tanks[i].score)
         elif po == C.PLAYORDER_WINNERS:
@@ -770,7 +770,7 @@ class GameState:
         """Return the firing angle(s) for this shot: three fanned angles for the
         CPU-only triple-turret firing a Missile / Baby Missile (manual L347),
         else the single current angle."""
-        from .screens import TANK_ICON_CPU_ONLY
+        from .tank_icons import TANK_ICON_CPU_ONLY
         if t.tank_icon == TANK_ICON_CPU_ONLY and slot in (weapons.SLOT_MISSILE,
                                                           weapons.SLOT_BABY_MISSILE):
             return [t.angle - TRIPLE_FAN_DEG, t.angle, t.angle + TRIPLE_FAN_DEG]

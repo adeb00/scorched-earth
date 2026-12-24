@@ -23,6 +23,9 @@ class Rng:
     def chance(self, num, den):                 # num/den probability
         return self._r.randrange(den) < num
 
+    def shuffle(self, items):
+        self._r.shuffle(items)
+
     def uniform(self, a, b):
         return self._r.uniform(a, b)
 

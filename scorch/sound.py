@@ -117,6 +117,7 @@ class _Sfx:
 
     def __init__(self):
         self.enabled = True                      # SOUND on/off (set from cfg.SOUND)
+        self.recorder = None                     # callable(event, kw): capture, do not play
         self._ready = False                      # mixer init attempted + ok
         self._init_failed = False                # init attempted + failed (don't retry)
         self._tone_cache = {}                    # (freq_int, ms_int) -> pygame.Sound
@@ -331,6 +332,9 @@ class _Sfx:
         at the call site).  Returns a pygame.Channel or None; never raises."""
         gate = self.enabled if enabled is None else enabled
         if not gate:
+            return None
+        if self.recorder is not None:
+            self.recorder(event, kw)
             return None
 
         if event == "fire":
@@ -567,7 +571,7 @@ class _Sfx:
         gate = self.enabled if enabled is None else enabled
         m = (mode if mode is not None else self.fly_mode) or "OFF"
         self.fly_mode = m
-        if not gate or m == "OFF" or not self.init():
+        if not gate or m == "OFF" or self.recorder is not None or not self.init():
             return
         # a short looped tone re-pitched every frame by fly_tone(); seed at a mid
         # pitch so there is sound even before the first fly_tone() update.
@@ -596,7 +600,7 @@ class _Sfx:
         if not gate or m == "OFF":
             self.stop_fly()
             return
-        if not self.init():
+        if self.recorder is not None or not self.init():
             return
         if self._fly_channel is None:
             self.start_fly(mode=m, enabled=gate)
