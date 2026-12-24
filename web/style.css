@@ -33,6 +33,8 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .picks { display: flex; flex-wrap: wrap; gap: 6px; }
 .picks canvas { display: block; } .picks button { min-width: 44px; padding: 0 10px; }
 #tanks button { padding: 0 6px; }
+#setup .columns { grid-template-rows: 1fr max-content; row-gap: 0; }
+#credit { grid-column: 1 / -1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .choices { display: grid; gap: 8px; } .choices button { font-weight: 700; } .invited #to-join { order: -1; }
 #join { width: min(420px, 100%); margin: 0 auto; padding: 8px var(--r) 0 var(--l); }
 .row { display: flex; gap: 6px; } #code { text-transform: uppercase; letter-spacing: .1em; height: 44px; font-size: 20px; }
@@ -50,7 +52,7 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 #battle { flex-direction: row; gap: 6px; padding: calc(6px + var(--t)) var(--r) calc(6px + var(--b)) var(--l); }
 #field { flex: 1; min-width: 0; position: relative; display: grid; place-items: center;
   margin: calc(-6px - var(--t)) 0 calc(-6px - var(--b)); }
-#canvas { touch-action: none; display: block; }
+#field { touch-action: none; } #canvas { display: block; }
 #info { position: absolute; inset: calc(4px + var(--t)) 6px auto; display: flex; justify-content: space-between;
   pointer-events: none; font-size: 14px; text-shadow: 0 1px 2px #000, 0 0 4px #000; font-variant-numeric: tabular-nums; }
 #info span { flex: 1; } #info span:last-child { text-align: right; }

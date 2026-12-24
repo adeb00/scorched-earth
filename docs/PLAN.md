@@ -50,7 +50,7 @@ The code is in `scorch/turns.py`. Run its tests with
 ## Step 1: Phone UI, landscape
 
 - [x] Battlefield canvas: terrain, tanks, shots, explosions and wind.
-- [x] Touch controls: drag to aim, +/- buttons, weapon picker, Fire button.
+- [x] Touch controls: swipe up/down for the angle and left/right for the power, +/- buttons, weapon picker, Fire button.
 - [x] Touch-sized shop, inventory, shields, rankings and game setup.
 - [x] Notch-safe layout, rotate prompt, sound after first tap, home-screen install.
 

@@ -328,29 +328,37 @@ hold("right", "angle", -1, 0.6, 3);
 hold("less", "power", -1, 1, 18);
 hold("more", "power", 1, 1, 18);
 
-// Drag anywhere: the barrel points at your finger, and further away is stronger.
+// Swipe anywhere on the field: up and down turns the barrel, left and right sets the
+// power.  Each swipe changes only one of them, the way it started.  Swiping up always
+// raises the barrel, and past the top it comes down on the other side.
+const DEGREES = 0.35, POWER = 1.5;    // per pixel
 let drag = null;
-$("canvas").onpointerdown = (event) => {
-  if (drag || !game) return;
-  drag = { id: event.pointerId, x: event.clientX, y: event.clientY, moved: false };
+$("field").onpointerdown = (event) => {
+  if (drag || !game || event.target.closest("button")) return;
+  drag = { id: event.pointerId, x: event.clientX, y: event.clientY, key: null, rest: 0 };
   event.currentTarget.setPointerCapture(event.pointerId);
 };
-$("canvas").onpointermove = (event) => {
+$("field").onpointermove = (event) => {
   if (drag?.id !== event.pointerId) return;
-  if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) > 8) drag.moved = true;
-  if (!drag.moved || !aim) return;
-  const me = field.pic.tanks[game.you];
-  const [x, y] = field.locate(event);
-  const dx = x - me.x, dy = me.y - 4 - y;
-  const angle = dy > 0 ? (Math.atan2(dy, dx) * 180) / Math.PI : dx >= 0 ? 0 : 180;
-  setAim({ angle, power: (Math.hypot(dx, dy) - 20) * 4 });
+  const dx = event.clientX - drag.x, dy = drag.y - event.clientY;
+  if (!drag.key) {
+    if (Math.hypot(dx, dy) <= 8) return;
+    drag.key = Math.abs(dy) > Math.abs(dx) ? "angle" : "power";
+    drag.up = aim?.angle > 90 ? -DEGREES : DEGREES;
+  } else if (aim) {
+    const value = aim[drag.key] + drag.rest + (drag.key === "angle" ? dy * drag.up : dx * POWER);
+    setAim({ [drag.key]: value });
+    drag.rest = value - Math.round(value);      // slow swipes add up
+  }
+  drag.x = event.clientX;
+  drag.y = event.clientY;
 };
-$("canvas").onpointerup = (event) => {
+$("field").onpointerup = (event) => {
   if (drag?.id !== event.pointerId) return;
-  if (!drag.moved) tap(...field.locate(event));
+  if (!drag.key) tap(...field.locate(event));
   drag = null;
 };
-$("canvas").onpointercancel = () => (drag = null);
+$("field").onpointercancel = () => (drag = null);
 
 function tap(x, y) {
   const near = field.pic.tanks
