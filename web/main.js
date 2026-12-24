@@ -366,9 +366,10 @@ hold("right", "angle", -1, 0.6, 3);
 hold("less", "power", -1, 1, 18);
 hold("more", "power", 1, 1, 18);
 
-// Swipe anywhere on the field: up and down turns the barrel, left and right sets the
-// power.  Each swipe changes only one of them, the way it started.  Swiping up always
-// raises the barrel, and past the top it comes down on the other side.
+// Swipe anywhere on the field.  Up and down turns the barrel: up always raises it, and
+// past the top it comes down on the other side.  Sideways sets the power: more towards
+// where the barrel points, less the other way.  Each swipe does only one of the two,
+// depending on how it starts.
 const DEGREES = 0.35, POWER = 1.5;    // per pixel
 let drag = null;
 $("field").onpointerdown = (event) => {
@@ -382,9 +383,9 @@ $("field").onpointermove = (event) => {
   if (!drag.key) {
     if (Math.hypot(dx, dy) <= 8) return;
     drag.key = Math.abs(dy) > Math.abs(dx) ? "angle" : "power";
-    drag.up = aim?.angle > 90 ? -DEGREES : DEGREES;
+    drag.side = aim?.angle > 90 ? -1 : 1;       // barrel points left or right
   } else if (aim) {
-    const value = aim[drag.key] + drag.rest + (drag.key === "angle" ? dy * drag.up : dx * POWER);
+    const value = aim[drag.key] + drag.rest + (drag.key === "angle" ? dy * DEGREES : dx * POWER) * drag.side;
     setAim({ [drag.key]: value });
     drag.rest = value - Math.round(value);      // slow swipes add up
   }
