@@ -434,7 +434,8 @@ function gear() {
     sheet("Retreat?", () => [
       make("p", { textContent: "Your tank leaves this round. You earn nothing more, but nobody scores for destroying you." }),
       make("button", { textContent: "Retreat", className: "go", onclick: () => {
-        send({ type: "gear", do: "retreat" });
+        fired = send({ type: "gear", do: "retreat" });
+        controls();
         $("sheet").close();
       } }),
       make("button", { textContent: "Keep fighting", onclick: () => sheet("Gear", gear) }),
