@@ -14,7 +14,7 @@ from scorch import weapons
 from scorch.game import AIM, GAME_OVER, SHOP
 from scorch.turns import TurnError
 from server import app as server_app
-from server.rooms import TURN_SECONDS, Room
+from server.rooms import COMPUTER_NAMES, MAX_NAME, TURN_SECONDS, Room
 from server.store import KEEP_LOBBY_SECONDS, KEEP_REPLAYS, KEEP_SECONDS, Store
 
 NEW = {"type": "create", "name": "Ann", "icon": 3, "opponents": [6, 4], "rounds": 1,
@@ -194,11 +194,24 @@ class RoomTests(unittest.TestCase):
         self.assertEqual((room.seat("a"), room.seat("b"), room.seat("c")), (None, 0, 1))
         room.configure(dict(NEW, opponents=[0] + [1] * 7))
         room.start(1)
-        self.assertEqual([t.name for t in room.gs.tanks[:3]], ["ann 2", "Bob", "Moron 1"])
+        self.assertEqual([t.name for t in room.gs.tanks[:2]], ["ann 2", "Bob"])
         with self.assertRaises(TurnError):
             room.join({"name": "Cy", "icon": 0}, "d")                  # started
         with self.assertRaises(TurnError):
             room.start(1)
+
+    def test_computers_get_different_random_names(self):
+        games = []
+        for seed in range(60):
+            room = Room.create(dict(NEW, name="max", opponents=[1] * 9), "a", "ABCDE")
+            room.start(seed)
+            names = [t.name for t in room.gs.tanks[1:]]
+            self.assertEqual(len(set(names)), 9)
+            self.assertLessEqual(set(names), set(COMPUTER_NAMES) - {"Max"})     # taken by a person
+            games.append(tuple(names))
+        self.assertGreater(len(set(games)), 50)
+        self.assertEqual(len(set(COMPUTER_NAMES)), len(COMPUTER_NAMES))
+        self.assertLessEqual(max(map(len, COMPUTER_NAMES)), MAX_NAME)
 
     def test_only_the_player_whose_turn_it_is_can_act(self):
         room = make_group("Ann", "Bob", "Cy", cash=0)

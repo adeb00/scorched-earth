@@ -4,6 +4,8 @@ This file knows the rules but nothing about networking.  handle() applies one
 request from a player and advance() plays out whatever follows.  Messages are plain
 dictionaries.
 """
+import random
+
 from scorch import constants as C, movement, scoring, talk, turns, weapons
 from scorch.config import Config
 from scorch.game import AIM, GAME_OVER, ROUND_END, SETTLE, SHOP, TURN_START
@@ -18,6 +20,14 @@ ROUND_CHOICES = (1, 3, 5, 10, 20)
 CASH_CHOICES = (0, 10000, 50000, 200000)
 COMPUTER_TYPES = ("Moron", "Shooter", "Poolshark", "Tosser", "Chooser", "Spoiler",
                   "Cyborg", "Unknown")          # list position + 1 = engine class
+# First names of Formula 1 drivers.  Every computer gets a different one.
+COMPUTER_NAMES = (
+    "Max", "Lewis", "Charles", "Lando", "Oscar", "George", "Carlos", "Fernando", "Sergio",
+    "Pierre", "Esteban", "Lance", "Yuki", "Alex", "Nico", "Kimi", "Valtteri", "Daniel",
+    "Sebastian", "Jenson", "Mika", "Michael", "Ayrton", "Alain", "Niki", "Nigel", "Damon",
+    "Jacques", "Juan Pablo", "Rubens", "Felipe", "Mark", "David", "Gerhard", "Nelson",
+    "Emerson", "Jackie", "Graham", "Jim", "Gilles", "Jody", "Mario", "Jochen", "Stirling",
+    "Romain", "Kevin", "Jos", "Liam", "Isack", "Gabriel", "Franco", "Oliver")
 HUMAN = 0                                       # an opponent who still has to join
 HEAT = weapons.by_name("Heat Guidance").idx
 MAX_MOVE_STEPS = 20
@@ -151,8 +161,11 @@ class Room:
         cfg = Config()
         cfg.MAXROUNDS, cfg.INITIAL_CASH = self.settings["rounds"], self.settings["cash"]
         players = [{"name": s["name"], "tank_icon": s["icon"]} for s in self.seats]
-        for n, kind in enumerate(computers, 1):
-            players.append({"name": f"{COMPUTER_TYPES[kind - 1]} {n}", "ai_class": kind,
+        taken = {s["name"].lower() for s in self.seats}
+        # A separate generator, so that picking names does not change the game itself.
+        names = random.Random(seed).sample([n for n in COMPUTER_NAMES if n.lower() not in taken], len(computers))
+        for n, (kind, name) in enumerate(zip(computers, names), 1):
+            players.append({"name": name, "ai_class": kind,
                             "tank_icon": (self.seats[0]["icon"] + n) % len(TANK_ICONS)})
         cfg.MAXPLAYERS = len(players)
         self.gs = turns.new_game(cfg, *WORLD, players, seed)
