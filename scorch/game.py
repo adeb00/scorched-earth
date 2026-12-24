@@ -43,7 +43,7 @@ from . import weapons
 from .palette import tank_color_index, LiveLUT
 from . import palette as _pal
 from .rng import rng as global_rng
-from . import hazard, death, talk
+from . import hazard, death, napalm, talk
 from .sound import sfx
 
 # phases
@@ -92,7 +92,12 @@ CHUTE_DESCENT_PX_PER_FRAME = 2  # visual parachute-descent replay speed (slow dr
 TRIPLE_FAN_DEG = 5         # half-fan applied to the outer two barrels (RECONSTRUCTED)
 
 
+BEAM_FRAMES = 30          # half a second; the binary's flash is easy to miss
+
+
 class GameState:
+    napalm = ()                        # burning pools; here because older saves lack it
+
     def __init__(self, cfg, width, height, rng=None):
         self.cfg = cfg
         self.w = width
@@ -268,6 +273,7 @@ class GameState:
         self.explosions.clear()
         self.beams.clear()
         self.plasma_rings.clear()
+        self.napalm = []
         self.death_fountains.clear()
         self.throe_fx.clear()
         self.death_queue.clear()
@@ -746,6 +752,15 @@ class GameState:
             self._enter_firing()
             return [proj]
 
+        if beh == "riot_wedge":
+            # Clears the dirt around your own turret; nothing is launched (manual,
+            # Earth Destroying Weapons).
+            proj = physics.launch(t, self.cfg, weapon)
+            proj.active = False
+            wb.detonate(self, proj, t.x, t.y - 4)
+            self._enter_firing()
+            return [proj]
+
         # Triple-turret triple-shot (manual L347): the CPU-only triple-turret tank
         # fires THREE Missiles / Baby Missiles at once, fanned a few degrees apart.
         # Any other icon, or any other weapon, fires a single shell.
@@ -832,7 +847,7 @@ class GameState:
                 self._step_flight()
             self._animate_effects()
             if not self.projectiles and not self.explosions and not self.beams \
-                    and not self.plasma_rings and not self.death_fountains \
+                    and not self.plasma_rings and not self.napalm and not self.death_fountains \
                     and not self.throe_fx and not self.death_queue:
                 sfx.stop_fly()
                 self.phase = SETTLE
@@ -994,7 +1009,7 @@ class GameState:
             self._step_flight()
         self._animate_effects()
         if self.projectiles or self.explosions or self.beams or self.plasma_rings \
-                or self.death_fountains or self.throe_fx or self.death_queue:
+                or self.napalm or self.death_fountains or self.throe_fx or self.death_queue:
             return
         # let the post-volley beat play out so the last detonation is visible
         if self.timer > 0:
@@ -1837,7 +1852,8 @@ class GameState:
         self.explosions = [e for e in self.explosions if e["phase"] < 3]
         for b in self.beams:
             b["frame"] += 1
-        self.beams = [b for b in self.beams if b["frame"] <= 8]
+        self.beams = [b for b in self.beams if b["frame"] <= BEAM_FRAMES]
+        napalm.step(self)
         self._step_plasma_rings()            # plasma grow->shrink ring sweep
         self._step_throe_fx()                # death-throe animations (#21)
         self._step_death_queue()             # staged death sequences (LAST: observes

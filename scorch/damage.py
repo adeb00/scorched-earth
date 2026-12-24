@@ -167,7 +167,7 @@ def kill_tank(state, victim, weapon=None):
     state.on_tank_destroyed(victim, weapon)
 
 
-def explode(state, cx, cy, radius, carve=True):
+def explode(state, cx, cy, radius, carve=True, spare=None):
     """Standard explosion FUN_4d1e_015a: carve crater + linear radial damage.
 
     Per-tank loop (:87-126): for each living tank, d = dist(center); if d < R,
@@ -175,7 +175,8 @@ def explode(state, cx, cy, radius, carve=True):
 
     `state.current_weapon` is the weapon whose blast this is (set by the caller
     in weapon_behaviors.detonate, the latch site mirroring DAT_5f38_e344); a
-    kill triggered inside the radial loop reads it for the death-blast radius."""
+    kill triggered inside the radial loop reads it for the death-blast radius.
+    `spare` is a tank that this blast does not harm."""
     radius = int(radius)
     if radius <= 0:
         return
@@ -183,7 +184,7 @@ def explode(state, cx, cy, radius, carve=True):
         state.terrain.carve_circle(cx, cy, radius)
         state.add_explosion(cx, cy, radius)
     for tank in list(state.tanks):
-        if not tank.alive:
+        if not tank.alive or tank is spare:
             continue
         tx, ty = _tank_center(tank)
         d = math.hypot(tx - cx, ty - cy)

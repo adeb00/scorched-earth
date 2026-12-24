@@ -160,6 +160,7 @@ class Room:
             raise TurnError(f"{missing} more {'person has' if missing == 1 else 'people have'} to join first")
         cfg = Config()
         cfg.MAXROUNDS, cfg.INITIAL_CASH = self.settings["rounds"], self.settings["cash"]
+        cfg.USELESS_ITEMS = "OFF"
         players = [{"name": s["name"], "tank_icon": s["icon"]} for s in self.seats]
         taken = {s["name"].lower() for s in self.seats}
         # A separate generator, so that picking names does not change the game itself.

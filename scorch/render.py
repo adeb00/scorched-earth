@@ -12,6 +12,7 @@ from . import weapons
 from . import widgets
 from . import sprites
 from . import ingame
+from . import napalm
 from .palette import build_palette
 from . import palette as _pal
 
@@ -362,6 +363,7 @@ class Renderer:
                 self._draw_wreck(surf, t)
         for p in state.projectiles:
             self._draw_projectile(surf, p)
+        self._draw_napalm(surf, state)
         for e in state.explosions:
             self._draw_explosion(surf, e)
         self._draw_death_tiles(surf, state)  # rising tank-death/retreat ascension tile
@@ -972,6 +974,12 @@ class Renderer:
             glow = (90, 120, 255)
             pygame.draw.lines(surf, glow, False, pts, 3)
             pygame.draw.lines(surf, core, False, pts, 1)
+
+    def _draw_napalm(self, surf, state):
+        spots = napalm.spots(state)
+        for size, colour in ((4, (200, 30, 0)), (3, (255, 130, 0)), (1, (255, 240, 130))):
+            for x, y in zip(spots[::2], spots[1::2]):
+                pygame.draw.circle(surf, colour, (x, y), size)
 
     SHIELD_SWATCH = 16               # 16x16 swatch, matching the binary's cell
     _SHIELD_FADE_FRAMES = 51         # FUN_4191_0034.c:37 / _0455.c:50 (0x33)

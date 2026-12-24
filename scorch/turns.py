@@ -23,6 +23,7 @@ import zlib
 import numpy as np
 
 from . import constants as C
+from . import napalm
 from . import weapons
 from .game import (GameState, TURN_START, AIM, ROUND_END, SHOP, GAME_OVER,
                    SYNC_AIM, SYNC_VOLLEY, FIRING, SETTLE)
@@ -183,6 +184,7 @@ def picture(gs):
     """Everything all players may see, except the land."""
     pic = {name: _plain(getattr(gs, name)) for name in _EFFECTS}
     pic["shots"] = [[p.sx, p.sy, p.weapon.idx] for p in gs.projectiles if p.active]
+    pic["napalm"] = napalm.spots(gs)
     pic["tanks"] = [_tank(t) for t in gs.tanks]
     pic["speech"] = _plain(gs.speech)
     pic["shooter"] = _plain(gs.current_shooter)

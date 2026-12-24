@@ -10,6 +10,7 @@ import math
 
 from . import constants as C
 from . import damage
+from . import napalm
 from . import palette as _pal
 from .objects import Projectile
 from .sound import sfx
@@ -140,59 +141,16 @@ def _nearest_tank(state, x, y):
     return best
 
 
-def _pool_depth(state, x, y, r):
-    """How deep the flame can pool at (x, y), in [0, 1].
-
-    RECONSTRUCTED proxy for the BLOCKED 100-slot blob solver (catalog 12 s.7,
-    FUN_36e6_000b / flow probe FUN_36e6_076c).  The decompiled flow probe reads
-    pixels left/right/below: napalm stacks UPWARD only when walls on BOTH sides
-    hold it (the `2 = stuck-between-walls` return); otherwise it drains down a
-    slope.  A basin has terrain RISING ABOVE the landing on both flanks; flat
-    open ground has no rise and drains.  Returns min(left_rise, right_rise)
-    normalised by the blast radius -- the depth the pool can stack to before it
-    overspills the lower rim.  Flat ground -> 0 (shallow splash); a deep pit ->
-    ~1 (deep pool)."""
-    t = state.terrain
-    r = max(1, int(r))
-    floor_y = t.column_top(x)                 # the pool floor (surface under impact)
-
-    def rise(direction):
-        best = 0
-        for step in range(1, r + 1):
-            top = t.column_top(x + direction * step)
-            best = max(best, floor_y - top)   # how far the wall rises above the floor
-        return best
-
-    left, right = rise(-1), rise(1)
-    enclosed = min(left, right)               # a pool only holds to the LOWER rim
-    return max(0.0, min(1.0, enclosed / r))
-
-
 def _det_napalm(state, proj, x, y):
-    """Napalm / Hot Napalm: pooling flame; deeper pools do more heat.
+    """Napalm / Hot Napalm: a small burst, then burning liquid that flows downhill.
 
     Heat coefficient pair is byte-confirmed (catalog 12 s.7, 5f38:5682-568e):
-    Napalm (25, 30), Hot Napalm (40, 50).  The handler selects within the pair
-    by pool depth -- a shallow splash uses the low coeff, a deep pool the high
-    coeff ("creates more heat ... if it forms deep pools", manual L1074).
-    weapon.heat carries the low coeff; weapon.params['deep_heat'] the high one.
-    Per-tank burn is linear falloff over the pool (the trail-points x tanks
-    double loop renders as distance-scaled heat passes)."""
+    Napalm (25, 30), Hot Napalm (40, 50).  The higher one is for deep pools ("creates
+    more heat ... if it forms deep pools", manual L1074).  The flow is in napalm.py."""
     r = eff_radius(state, proj.weapon)
-    low = proj.weapon.heat
-    high = proj.weapon.params.get("deep_heat", low)
-    depth = _pool_depth(state, int(x), int(y), r)      # 0 shallow .. 1 deep basin
-    coeff = low + (high - low) * depth                 # deeper pool -> high coeff
-    pool_r = r * (1.0 + 0.5 * depth)                   # a deep pool also spreads wider
     damage.explode(state, x, y, r, carve=False)
-    state.add_explosion(int(x), int(y), int(pool_r))
-    # heat damage to tanks in the pool, scaled by the depth-selected coefficient
-    for t in state.tanks:
-        if not t.alive:
-            continue
-        d = math.hypot(t.x - x, t.y - y)        # base coord (see damage._tank_center)
-        if d < pool_r:
-            damage.apply_tank_damage(state, t, round(coeff * (1 - d / pool_r)))
+    state.add_explosion(int(x), int(y), int(r))
+    napalm.add(state, x, y, proj.weapon)
 
 
 def _dirt_settle_sfx(state):
@@ -312,8 +270,14 @@ def _det_plasma(state, proj, x, y):
     sfx.play("plasma", enabled=state.cfg.is_on("SOUND"))
     r = eff_radius(state, proj.weapon)
     # damage + crater without the generic GROW fireball (the ring replaces it)
-    damage.explode(state, x, y, r, carve=False)
+    # The manual has it kill the enemies next to you, so the firing tank is spared and
+    # keeps the ground it stands on.
+    damage.explode(state, x, y, r, carve=False, spare=proj.owner)
+    own = proj.owner
+    seat = (slice(max(0, own.x - own.half_width), own.x + own.half_width + 1), slice(int(own.y) + 1, None))
+    ground = state.terrain.grid[seat].copy()
     state.terrain.carve_circle(int(x), int(y), int(r))
+    state.terrain.grid[seat] = ground
     state.add_plasma_ring(x, y, r)
 
 
@@ -448,36 +412,53 @@ def _single_warhead(weapon):
 def start_roller(state, proj, x, y):
     """Roller hits ground -> roll downhill until a valley/tank, then detonate."""
     proj.state["rolling"] = True
+    # Downhill, judged over a few pixels because the ground is jagged.  On level
+    # ground it keeps going the way it was flying.
+    t = state.terrain
+    left = sum(t.column_top(max(0, x - n)) for n in range(1, 9)) / 8
+    right = sum(t.column_top(min(t.w - 1, x + n)) for n in range(1, 9)) / 8
+    slope = right - left
+    proj.state["dir"] = (1 if slope > 0 else -1) if abs(slope) > 1 else (1 if proj.vx >= 0 else -1)
     proj.vx = proj.vy = 0.0
-    # initial roll direction: downhill (toward the lower neighbor surface)
-    left = state.terrain.column_top(x - 3)
-    right = state.terrain.column_top(x + 3)
-    proj.state["dir"] = 1 if right > left else -1
     proj.px, proj.py = float(x), float(state.terrain.column_top(x) - 1)
 
 
 def step_roller(state, proj):
     t = state.terrain
     d = proj.state["dir"]
-    nx = int(proj.px) + d
+    here_x = int(proj.px)
+    nx = here_x + d
     if nx <= 1 or nx >= t.w - 1:
         return _resolve_roller(state, proj)
-    surf = t.column_top(nx)
-    here = t.column_top(int(proj.px))
     # tank in the way?
     for tk in state.tanks:
         if tk.alive and abs(tk.x - nx) <= tk.half_width:
             return _resolve_roller(state, proj)
-    if surf > here + 6:                 # steep drop ahead -> keep rolling (falls)
-        proj.px = float(nx)
-        proj.py = float(surf - 1)
-    elif surf < here - 1:               # uphill ahead -> this is a valley
-        return _resolve_roller(state, proj)
-    else:
-        proj.px = float(nx)
-        proj.py = float(surf - 1)
+    surf = t.column_top(nx)
+    if surf < t.column_top(here_x) and not _over_bump(t, here_x, d):
+        return _resolve_roller(state, proj)          # uphill ahead -> this is a valley
+    proj.px = float(nx)
+    proj.py = float(surf - 1)
     proj.sx, proj.sy = int(proj.px), int(proj.py)
     return True
+
+
+ROLLER_BUMP_H = 6         # RECONSTRUCTED: the ground is jagged, so a roller gets over
+ROLLER_BUMP_W = 12        # bumps up to this high that are no wider than this
+
+
+def _over_bump(t, x, d):
+    """True if the ground comes back down to this level just past a small bump."""
+    level = t.column_top(x)
+    for n in range(1, ROLLER_BUMP_W + 1):
+        if not 0 <= x + d * n < t.w:
+            return False
+        top = t.column_top(x + d * n)
+        if top >= level:
+            return True
+        if level - top > ROLLER_BUMP_H:
+            return False
+    return False
 
 
 def _resolve_roller(state, proj):
@@ -568,17 +549,10 @@ def start_sandhog(state, proj, x, y):
     proj.state["depth"] = 0
     proj.state["start_y"] = y
     proj.state["warheads"] = proj.weapon.warheads
-    # Homing target = the FIRST alive enemy in ARRAY (tank-index) order, not the
-    # nearest.  FUN_2e50_0001.c:14-28 walks iVar3 = 0.. upward over the tank
-    # array and `break`s on the first record that is (a) not the firing tank's
-    # own coord (the +0x2a/+0x2c self guard, :22), (b) alive (d580[iVar3*0x65]
-    # != 0, :23), and (c) within range (FUN_2fa0_000f(...d576,d578) <
-    # DAT_5f38_5186, :24-25).  It does NOT minimise distance.  The range
-    # threshold DAT_5f38_5186 is BSS/unrecovered in the corpus, so the port
-    # cannot gate on it byte-faithfully; it takes the first alive enemy in
-    # index order (RECONSTRUCTED range gate -- the binary additionally requires
-    # the in-range test).  No live enemy -> tunnel straight down (target = x).
-    target = _first_enemy_in_order(state, proj.owner)
+    # The binary takes the first living enemy in tank order that is within a range that
+    # was never recovered (FUN_2e50_0001.c:14-28).  Without that range it would chase a
+    # tank across the map, so this takes the nearest one.  None left -> straight down.
+    target = _nearest_enemy(state, proj.owner, x)
     proj.state["target_x"] = target.x if target else x
     proj.px, proj.py = float(x), float(y)
     proj.vx = proj.vy = 0.0
@@ -616,7 +590,10 @@ def step_sandhog(state, proj):
     return True
 
 
-LASER_BLEED = 0x28        # FUN_3319_01fe:96 energy bleed per beam pixel (40)
+# The binary bleeds 0x28 = 40 per pixel (FUN_3319_01fe:96), which stops the beam after
+# 250 pixels.  The manual has it cut through mountains and anything else in its way, so
+# here a beam at full power (energy 10000) crosses the whole map.
+LASER_FULL_ENERGY = 10000
 
 
 def fire_laser(state, proj):
@@ -636,6 +613,7 @@ def fire_laser(state, proj):
     state.current_weapon = proj.weapon
     sfx.play("laser", enabled=state.cfg.is_on("SOUND"))
     energy = proj.state.get("energy", 50)
+    bleed = LASER_FULL_ENERGY / state.terrain.w
     ang = math.atan2(proj.vy, proj.vx)
     dx, dy = math.cos(ang), -math.sin(ang)
     x, y = proj.px, proj.py
@@ -652,13 +630,13 @@ def fire_laser(state, proj):
                 if tk.shield_laserproof and tk.shield_hp > 0:
                     energy = 0                             # Super Mag stops the beam
                     break
-                damage.apply_tank_damage(state, tk, max(1, energy // 5))  # d506/5
+                damage.apply_tank_damage(state, tk, max(1, int(energy // 5)))  # d506/5
                 hit.add(tk)
         x += dx
         y += dy
-        energy -= LASER_BLEED                              # bleed 0x28 per pixel
+        energy -= bleed
     proj.trail = pts
-    state.add_beam(pts)
+    state.add_beam([pts[0], pts[-1]] if pts else [])
     proj.active = False
 
 
@@ -679,16 +657,7 @@ def fire_plasma_laser(state, proj):
     _det_plasma(state, proj, ex, ey)
 
 
-def _first_enemy_in_order(state, owner):
-    """First alive enemy in tank-array (index) order -- the sandhog homing pick.
-
-    FUN_2e50_0001.c:14-28 iterates the tank array by index and returns the FIRST
-    record that is alive (:23) and is not the firing tank (:22); it does not pick
-    the nearest.  state.tanks is in tank-record order, so the first qualifying
-    element here matches the binary's `break`.  The binary's additional in-range
-    gate (`< DAT_5f38_5186`, :24-25) is omitted -- that threshold is unrecovered
-    (BSS, not in the corpus); see start_sandhog."""
-    for t in state.tanks:
-        if t.alive and t is not owner:
-            return t
-    return None
+def _nearest_enemy(state, owner, x):
+    """The living enemy closest to column x: the sandhog's target."""
+    return min((t for t in state.tanks if t.alive and t is not owner),
+               key=lambda t: abs(t.x - x), default=None)

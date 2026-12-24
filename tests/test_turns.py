@@ -13,7 +13,7 @@ from pathlib import Path
 
 import numpy as np
 
-from scorch import turns
+from scorch import napalm, turns, weapons
 from scorch.config import Config
 from scorch.game import AIM, GAME_OVER, ROUND_END, SHOP
 
@@ -135,6 +135,114 @@ class TurnTests(unittest.TestCase):
             if n == 5:
                 break
         self.assertGreater(np.mean(gs.terrain.grid[:, 0] > 0), 0.5)
+
+    # ------------------------------------------------------------------- weapons
+    def fire(self, name, angle, power, ground=lambda x: 300, me=200, others=(600,), setup=None):
+        """Fire one weapon on made-up ground.  Returns (game, shooter, other tanks, replay)."""
+        gs = make_game(5, humans=1 + len(others), ais=0, SKY="PLAIN", MAX_WIND=0)
+        gs.begin_next_round()
+        turns.play_turn(gs)
+        self.assertEqual(gs.phase, AIM)
+        gs.cfg.wind = 0
+        for x in range(960):
+            top = ground(x)
+            gs.terrain.grid[x, :top], gs.terrain.grid[x, top:] = 0, 0x60
+        shooter = gs.current_shooter
+        rest = [t for t in gs.tanks if t is not shooter]
+        for tank, x in zip([shooter, *rest], [me, *others]):
+            tank.x, tank.y = x, ground(x) - 1
+        if setup:
+            setup(gs)
+        slot = weapons.by_name(name).idx
+        shooter.inventory[slot] = 1
+        turns.take_shot(gs, shooter.player_index, angle, power, slot)
+        return gs, shooter, rest, turns.play_turn(gs)
+
+    def test_plasma_blast_spares_the_tank_that_fires_it(self):
+        gs, me, (near, far), _ = self.fire("Plasma Blast", 45, 500, others=(225, 600))
+        self.assertEqual((me.health, me.y, far.health), (100, 299, 100))
+        self.assertLess(near.health, 50)
+
+    def test_rollers(self):
+        # Level ground: on the way it was flying, up to the tank, in both directions.
+        for me, other, angle in ((200, 600, 45), (600, 200, 135)):
+            gs, shooter, (target,), _ = self.fire("Roller", angle, 380, me=me, others=(other,))
+            self.assertEqual(shooter.health, 100)
+            self.assertLess(target.health, 100)
+        # Over small bumps to the bottom of a valley at x=600, also back down a slope.
+        def valley(x):
+            return 380 - abs(x - 600) // 3 - (3 if x % 20 < 4 else 0)
+        for power in (380, 470):
+            *_, replay = self.fire("Roller", 45, power, valley, others=(900,))
+            blasts = [e["x"] for f in replay["frames"] for e in f.get("explosions", [])]
+            self.assertTrue(blasts and all(abs(x - 600) < 25 for x in blasts), blasts)
+
+    def test_riot_charge_digs_out_your_own_tank(self):
+        def bury(gs):
+            gs.terrain.grid[170:231, 240:300] = 0x60
+        for name in ("Riot Charge", "Riot Blast"):
+            gs, me, (other,), replay = self.fire(name, 90, 900, setup=bury)
+            self.assertFalse(gs.terrain.is_dirt(me.x, me.y - 25))
+            self.assertEqual((me.health, other.health), (100, 100))
+            self.assertFalse(any(f.get("shots") for f in replay["frames"]))
+
+    def test_laser_reaches_across_the_map_at_full_power(self):
+        def hill(gs):
+            gs.terrain.grid[400:500, 200:300] = 0x60
+        for power, hit in ((1000, True), (300, False)):
+            gs, me, (other,), replay = self.fire("Laser", 0, power, me=60, others=(880,), setup=hill)
+            self.assertEqual(other.health < 100, hit)
+            self.assertGreaterEqual(sum(bool(f.get("beams")) for f in replay["frames"]), 25)
+
+    def test_sandhog_goes_for_the_nearest_tank(self):
+        for others in ((900, 600), (600, 900)):
+            gs, me, rest, _ = self.fire("Baby Sandhog", 45, 425, others=others)
+            self.assertEqual({t.x: t.alive for t in rest}, {600: False, 900: True})
+
+    def test_napalm_flows_downhill_and_burns(self):
+        gs = make_game(5, humans=2, ais=0, SKY="PLAIN")
+        gs.begin_next_round() if gs.phase == SHOP else None
+        # A valley with its lowest point at x=480, one tank in it and one on a hill.
+        for x in range(960):
+            top = 400 - abs(x - 480) // 2
+            gs.terrain.grid[x, :top], gs.terrain.grid[x, top:] = 0, 0x60
+        low, high = gs.tanks
+        (low.x, low.y), (high.x, high.y) = (480, 399), (200, 259)
+        weapon = weapons.by_name("Napalm")
+        gs.napalm = ()
+        napalm.add(gs, 420, 369, weapon)
+        most = 0
+        for _ in range(600):
+            napalm.step(gs)
+            spots = napalm.spots(gs)
+            xs, ys = spots[::2], spots[1::2]
+            self.assertEqual(len(set(zip(xs, ys))), len(xs))
+            self.assertFalse(any(gs.terrain.is_solid(x, y) for x, y in zip(xs, ys)))
+            most = max(most, len(xs))
+            if len(xs) == napalm.BLOBS:
+                self.assertGreater(max(xs), 450)                # on its way down
+        self.assertEqual(most, napalm.BLOBS)
+        self.assertEqual(gs.napalm, [])                         # burnt out
+        self.assertTrue(25 <= 100 - low.health <= 30, low.health)
+        self.assertEqual(high.health, 100)
+        napalm.add(gs, 420, 439, weapon)                        # buried: must still end
+        for _ in range(600):
+            napalm.step(gs)
+        self.assertEqual(gs.napalm, [])
+
+    def test_napalm_can_be_saved_and_older_saves_still_load(self):
+        gs = make_game(5, humans=2, ais=0)
+        gs.__dict__.pop("napalm", None)
+        gs = turns.load_game(turns.dump_game(gs))
+        self.assertEqual(turns.picture(gs)["napalm"], [])
+        napalm.add(gs, 420, 200, weapons.by_name("Hot Napalm"))
+        for _ in range(20):
+            napalm.step(gs)
+        again = turns.load_game(turns.dump_game(gs))
+        for _ in range(100):
+            napalm.step(gs)
+            napalm.step(again)
+            self.assertEqual(napalm.spots(gs), napalm.spots(again))
 
     def test_old_saves_are_refused(self):
         with self.assertRaises(turns.SaveFormatError):

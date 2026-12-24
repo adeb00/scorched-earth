@@ -155,9 +155,15 @@ export class Field {
       this.line(pts, "#fffff0", 1);
     }
     for (const r of pic.plasma_rings) this.ring(r.x, r.y, r.r, "#a23c3c");
-    for (const b of pic.beams) this.line(b.pts, this.colour(0xe6), 2);
+    for (const b of pic.beams) {
+      ctx.globalAlpha = Math.max(0, 1 - b.frame / 31);
+      this.line(b.pts, this.colour(0xe6), 5);
+      this.line(b.pts, "#fff", 1.5);
+      ctx.globalAlpha = 1;
+    }
     pic.tanks.forEach((t, i) => this.tank(t, i, aim));
     this.shots();
+    this.napalm(pic.napalm || []);
     for (const e of pic.explosions) this.explosion(e);
     for (const f of pic.death_fountains) this.ghost(f);
     for (const e of pic.throe_fx) this.throe(e);
@@ -269,6 +275,20 @@ export class Field {
       this.dot(x - 1.5, y - 0.5, "#fff", 0);
       this.ctx.fillRect(x - 2, y - 0.5, 5, 2);
       this.ctx.fillRect(x - 0.5, y - 2, 2, 5);
+    }
+  }
+
+  // Burning liquid: a flat list x, y, x, y, ...  Every flame flickers on its own.
+  napalm(spots) {
+    const now = performance.now() / 90;
+    for (const [colour, size, up] of [["#c81e00", 3.6, 5], ["#ff8200", 2.6, 3.5], ["#fff082", 1.2, 1.5]]) {
+      for (let i = 0; i < spots.length; i += 2) {
+        const flick = 0.75 + 0.25 * Math.sin(now * (1 + (i % 7) / 9) + i * 1.7);
+        this.ctx.fillStyle = colour;
+        this.ctx.beginPath();
+        this.ctx.ellipse(spots[i], spots[i + 1] - up * flick * 0.6, size, size + up * flick, 0, 0, 7);
+        this.ctx.fill();
+      }
     }
   }
 

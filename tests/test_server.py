@@ -200,6 +200,13 @@ class RoomTests(unittest.TestCase):
         with self.assertRaises(TurnError):
             room.start(1)
 
+    def test_shop_leaves_out_what_does_nothing(self):
+        room = Room.create(NEW, "a", "ABCDE")
+        room.start(1)
+        offered = {weapons.ITEMS[row["item"]].name for row in room.status(0)["shop"]}
+        self.assertNotIn("Earth Disrupter", offered)
+        self.assertLessEqual({"Laser", "Roller", "Smoke Tracer", "Liquid Dirt"}, offered)
+
     def test_computers_get_different_random_names(self):
         games = []
         for seed in range(60):

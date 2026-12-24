@@ -28,8 +28,11 @@ class Economy:
         useless = self.cfg.is_on("USELESS_ITEMS")
         for i, it in enumerate(weapons.ITEMS):
             ok = it.arms <= arms
-            # USELESS_ITEMS OFF hides no-effect items (catalog 08 s.6); here that
-            # is the tracer family when not wanted. Kept permissive.
+            # USELESS_ITEMS OFF hides items that do nothing with these settings
+            # (catalog 08 s.6; manual, Earth Disrupter and Smoke Tracer).
+            if not useless and (it.name == "Earth Disrupter" and self.cfg.SUSPEND_DIRT <= 0
+                                or it.name == "Smoke Tracer" and self.cfg.is_on("TRACE")):
+                ok = False
             self.available[i] = ok
 
     def unit_price(self, slot):
