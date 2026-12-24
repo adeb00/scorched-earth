@@ -85,17 +85,25 @@ class Room:
                 or not all(type(c) is int and 1 <= c <= len(COMPUTER_TYPES)
                            for c in computers)):
             raise TurnError("choose computer opponents from the list")
-        if len(computers) + max(1, len(self.seats)) > MAX_TANKS:
+        people = _whole({"people": self.people, **msg}, "people", 1, MAX_TANKS)
+        if people < len(self.seats):
+            raise TurnError(f"{len(self.seats)} people have already joined")
+        if len(computers) + people > MAX_TANKS:
             raise TurnError(f"a game has room for {MAX_TANKS} tanks")
         if msg.get("rounds") not in ROUND_CHOICES or msg.get("cash") not in CASH_CHOICES:
             raise TurnError("choose the rounds and starting cash from the list")
         self.settings = {"rounds": int(msg["rounds"]), "cash": int(msg["cash"]),
-                         "computers": computers}
+                         "computers": computers, "people": people}
+
+    @property
+    def people(self):
+        """How many people play.  Lobbies saved before this setting existed get two."""
+        return self.settings.get("people", max(2, len(self.seats)))
 
     def join(self, msg, key):
         if self.gs:
             raise TurnError("that game has already started")
-        if len(self.seats) + len(self.settings["computers"]) >= MAX_TANKS:
+        if len(self.seats) >= self.people:
             raise TurnError("that game is full")
         icon = _whole(msg, "icon", 0, len(TANK_ICONS) - 1)
         if TANK_ICONS[icon][1]:
@@ -127,8 +135,10 @@ class Room:
         if self.gs:
             raise TurnError("the game has already started")
         computers = self.settings["computers"]
-        if len(self.seats) + len(computers) < 2:
+        if self.people + len(computers) < 2:
             raise TurnError("you need at least one opponent")
+        if missing := self.people - len(self.seats):
+            raise TurnError(f"{missing} more {'person has' if missing == 1 else 'people have'} to join first")
         cfg = Config()
         cfg.MAXROUNDS, cfg.INITIAL_CASH = self.settings["rounds"], self.settings["cash"]
         players = [{"name": s["name"], "tank_icon": s["icon"]} for s in self.seats]
@@ -342,14 +352,14 @@ class Room:
     def lobby(self, player):
         return {"type": "lobby", "code": self.code, "you": player,
                 "players": [{"name": s["name"], "icon": s["icon"]} for s in self.seats],
-                **self.settings}
+                **self.settings, "people": self.people}
 
     def summary(self, player):
         """One line for the list of games on the first screen."""
         names = [s["name"] for i, s in enumerate(self.seats) if i != player]
         state = ("lobby" if not self.gs else "over" if self.gs.phase == GAME_OVER else
                  "you" if player in self.waiting() else "others")
-        return {"code": self.code, "names": names, "state": state}
+        return {"code": self.code, "names": names, "state": state, "people": self.people}
 
     def snapshot(self, player):
         """Everything a phone needs to show the room from scratch."""

@@ -577,14 +577,14 @@ function ranks({ rows, left, over, quote }) {
 }
 
 // --------------------------------------------------------------------- setup
-const choices = { name: "", icon: 3, rounds: 3, cash: 50000, computers: [2, 6],
+const choices = { name: "", icon: 3, rounds: 3, cash: 50000, people: 2, computers: [2, 6],
                   ...JSON.parse(localStorage.getItem("setup") || "{}") };
 
 const save = () => localStorage.setItem("setup", JSON.stringify(choices));
 
-function picks(id, options, chosen, label, choose) {
+function picks(id, options, chosen, label, choose, allowed = () => true) {
   $(id).replaceChildren(...options.map((value) => make("button", {
-    className: chosen === value ? "on" : "", disabled: !choose, onclick: () => choose(value),
+    className: chosen === value ? "on" : "", disabled: !choose || !allowed(value), onclick: () => choose(value),
   }, label(value))));
 }
 
@@ -618,12 +618,13 @@ function listGames() {
     mine = mine.filter((g) => games.some((o) => o.key === g.key));
     remember();
     const order = ["you", "lobby", "others", "over"];
-    const text = { you: "Your turn", lobby: "Not started", others: "Waiting for others", over: "Finished" };
+    const text = { you: "Your turn", others: "Waiting for others", over: "Finished" };
     games.sort((a, b) => order.indexOf(a.state) - order.indexOf(b.state));
     $("mine").replaceChildren(...(games.length ? [make("h2", { textContent: "Your games" })] : []),
       ...games.map((g) => make("button", { onclick: () => resume(g.key) }, make("strong", { textContent: g.code }),
         make("span", { textContent: g.names.length ? `with ${g.names.join(", ")}` : "only you" }),
-        make(g.state === "you" ? "b" : "small", { textContent: text[g.state] }))));
+        make(g.state === "you" ? "b" : "small", { textContent: text[g.state]
+          || (g.names.length + 1 < g.people ? `${g.names.length + 1} of ${g.people} joined` : "Ready to start") }))));
   };
 }
 setInterval(() => !$("setup").hidden && !document.hidden && listGames(), 30000);
@@ -637,7 +638,8 @@ $("name").oninput = () => {
   choices.name = $("name").value;
   save();
 };
-$("create").onclick = () => connect({ type: "create", ...choices });
+$("create").onclick = () => connect({ type: "create", ...choices,
+  computers: choices.computers.slice(0, art.maxTanks - choices.people) });
 $("join").onsubmit = (event) => {
   event.preventDefault();
   const code = $("code").value.trim().toUpperCase();
@@ -652,21 +654,27 @@ $("join").onsubmit = (event) => {
 
 // --------------------------------------------------------------------- lobby
 function showLobby() {
-  const { players, you, code, rounds, cash, computers } = lobby;
-  const host = you === 0;
+  const { players, you, code, rounds, cash, computers, people } = lobby;
+  const host = you === 0, missing = people - players.length;
   const change = (what) => {
-    Object.assign(choices, { rounds, cash, computers: [...computers] }, what);
+    Object.assign(choices, { rounds, cash, people, computers: [...computers] }, what);
     save();
-    send({ type: "settings", rounds: choices.rounds, cash: choices.cash, computers: choices.computers });
+    send({ type: "settings", rounds: choices.rounds, cash: choices.cash, people: choices.people,
+           computers: choices.computers });
   };
   $("lobby-code").textContent = code;
   $("start").hidden = !host;
-  $("start").disabled = players.length + computers.length < 2;
-  $("lobby-note").textContent = host ? "Tap Invite to send friends the link. Start when everyone is here: nobody can join later."
-    : `Waiting for ${players[0].name} to start the game.`;
+  $("start").disabled = missing > 0 || people + computers.length < 2;
+  $("lobby-note").textContent = missing > 0
+    ? `${players.length} of ${people} people are here. ${host ? "Tap Invite to send friends the link. You can close this page and start later." : "The game starts after everyone has joined."}`
+    : !host ? `Waiting for ${players[0].name} to start the game.`
+    : people + computers.length < 2 ? "Add a computer opponent, or choose more people."
+    : people > 1 ? "Everyone is here. Tap Start game." : "Playing on your own against the computer. Tap Start game.";
   $("players").replaceChildren(...players.map((p, i) => make("li", {}, tankPicture(p.icon, art.colours[i]),
     make("strong", { textContent: p.name }), make("small", { textContent: i === you ? "you" : i === 0 ? "made this game" : "" }),
     host && i ? make("button", { textContent: "✕", ariaLabel: `Remove ${p.name}`, onclick: () => send({ type: "remove", player: i }) }) : null)));
+  picks("people", Array.from({ length: art.maxTanks }, (_, i) => i + 1), people, String,
+    host && ((value) => change({ people: value })), (value) => value >= players.length && value + computers.length <= art.maxTanks);
   picks("rounds", art.rounds, rounds, String, host && ((value) => change({ rounds: value })));
   picks("cash", art.cash, cash, money, host && ((value) => change({ cash: value })));
   $("computers").replaceChildren(...computers.map((kind, i) => make("div", {},
@@ -677,7 +685,7 @@ function showLobby() {
       onclick: () => change({ computers: computers.toSpliced(i, 1) }) }) : null)),
     ...(host || computers.length ? [] : [make("p", { className: "note", textContent: "None" })]));
   $("add").hidden = !host;
-  $("add").disabled = computers.length + players.length >= art.maxTanks;
+  $("add").disabled = computers.length + people >= art.maxTanks;
   $("add").onclick = () => change({ computers: [...computers, computers.at(-1) || 2] });
   show("lobby");
 }

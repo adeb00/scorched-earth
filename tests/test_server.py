@@ -18,7 +18,7 @@ from server.rooms import TURN_SECONDS, Room
 from server.store import KEEP_LOBBY_SECONDS, KEEP_REPLAYS, KEEP_SECONDS, Store
 
 NEW = {"type": "create", "name": "Ann", "icon": 3, "computers": [6, 4], "rounds": 1,
-       "cash": 50000}
+       "cash": 50000, "people": 1}
 
 
 def make_room(seed=1, **changes):
@@ -29,7 +29,8 @@ def make_room(seed=1, **changes):
 
 def make_group(*names, seed=1, **changes):
     """A started game with several people and, unless changed, no computers."""
-    room = Room.create(dict(NEW, name=names[0], **{"computers": [], **changes}), names[0], "ABCDE")
+    room = Room.create(dict(NEW, name=names[0], people=len(names), **{"computers": [], **changes}),
+                       names[0], "ABCDE")
     for name in names[1:]:
         room.join({"name": name, "icon": 1}, name)
     room.start(seed)
@@ -61,6 +62,34 @@ class RoomTests(unittest.TestCase):
                     {"cash": -5}):
             with self.subTest(bad=bad), self.assertRaises(TurnError):
                 make_room(**bad)
+
+    def test_the_game_waits_for_the_chosen_number_of_people(self):
+        room = Room.create(dict(NEW, people=3), "a", "ABCDE")
+        bob, cy = {"name": "Bob", "icon": 1}, {"name": "Cy", "icon": 1}
+        room.join(bob, "b")
+        with self.assertRaisesRegex(TurnError, "1 more person has"):
+            room.start(1)
+        for people in (1, 0, 9, "3", True, None):       # too few, or too many with two computers
+            with self.subTest(people=people), self.assertRaises(TurnError):
+                room.configure(dict(NEW, people=people))
+        self.assertEqual(room.lobby(0)["people"], 3)
+        room.join(cy, "c")
+        with self.assertRaisesRegex(TurnError, "full"):
+            room.join(cy, "d")
+        room.remove(2)
+        with self.assertRaises(TurnError):
+            room.start(1)
+        room.configure(dict(NEW, people=2))
+        room.start(1)
+        self.assertEqual(len(room.gs.tanks), 4)
+
+    def test_a_lobby_saved_before_the_people_setting_still_works(self):
+        room = Room.create(NEW, "a", "ABCDE")
+        del room.settings["people"]
+        self.assertEqual(room.lobby(0)["people"], 2)
+        room.join({"name": "Bob", "icon": 1}, "b")
+        room.start(1)
+        self.assertEqual(len(room.gs.tanks), 4)
 
     def test_shop(self):
         room = make_room()
@@ -150,7 +179,7 @@ class RoomTests(unittest.TestCase):
 
     # ------------------------------------------------------------ several people
     def test_lobby(self):
-        room = Room.create(dict(NEW, computers=[1] * 7), "a", "ABCDE")
+        room = Room.create(dict(NEW, people=3, computers=[1] * 7), "a", "ABCDE")
         room.join({"name": "ann", "icon": 0}, "b")
         room.join({"name": "Bob", "icon": 0}, "c")
         self.assertEqual([p["name"] for p in room.lobby(1)["players"]], ["Ann", "ann 2", "Bob"])
@@ -158,9 +187,10 @@ class RoomTests(unittest.TestCase):
         with self.assertRaises(TurnError):
             room.join({"name": "Cy", "icon": 0}, "d")                  # full
         with self.assertRaises(TurnError):
-            room.configure(dict(NEW, computers=[1] * 8))
+            room.configure(dict(NEW, people=3, computers=[1] * 8))
         self.assertFalse(room.remove(0))
         self.assertEqual((room.seat("a"), room.seat("b"), room.seat("c")), (None, 0, 1))
+        room.configure(dict(NEW, people=2, computers=[1] * 7))
         room.start(1)
         self.assertEqual([t.name for t in room.gs.tanks[:3]], ["ann 2", "Bob", "Moron 1"])
         with self.assertRaises(TurnError):
@@ -317,9 +347,9 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
         await self.until(first, "replaced")
 
     async def test_friends_play_together(self):
-        ann, ann_key, code = await self.create(cash=0, computers=[])
+        ann, ann_key, code = await self.create(cash=0, computers=[], people=2)
         await ann.send_json({"type": "start"})
-        self.assertIn("opponent", (await self.until(ann, "error"))["text"])
+        self.assertIn("1 more person", (await self.until(ann, "error"))["text"])
         bob = await self.enter(type="join", code=code.lower(), name="Bob", icon=1)
         bob_key = (await self.until(bob, "key"))["key"]
         for ws, you in ((ann, 0), (bob, 1)):
@@ -356,7 +386,7 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
                 mock.patch("server.rooms.TURN_SECONDS", 1):
             await self.client.close()
             self.client = await self.start()
-            ann, _, code = await self.create(computers=[])
+            ann, _, code = await self.create(computers=[], people=2)
             bob = await self.enter(type="join", code=code, name="Bob", icon=1)
             await self.until(bob, "lobby")
             await ann.send_json({"type": "start"})
@@ -368,7 +398,7 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(status["waiting"], [0])
 
     async def test_removed_from_the_lobby(self):
-        ann, _, code = await self.create()
+        ann, _, code = await self.create(people=2)
         bob = await self.enter(type="join", code=code, name="Bob", icon=1)
         await self.until(bob, "lobby")
         await ann.send_json({"type": "remove", "player": 1})
