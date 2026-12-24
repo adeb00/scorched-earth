@@ -270,16 +270,54 @@ function info() {
 }
 
 function controls() {
-  for (const b of document.querySelectorAll(".side button")) b.disabled = (!aim || fired) && b.id !== "menu";
+  const aiming = !!aim && !fired;
+  $("battle").classList.toggle("aiming", aiming);
+  for (const id of ["weapon", "angle", "left", "right", "power", "less", "more", "gear", "fire"]) $(id).disabled = !aiming;
+  if (!aiming) tune(null);
+  else placeFire();
   $("skip").hidden = !replay || speed > 1;
   const a = aim || { angle: null, power: null, weapon: null };
   $("angle").textContent = a.angle == null ? "" : a.angle === 90 ? "90°" :
     a.angle < 90 ? `${a.angle}° →` : `← ${180 - a.angle}°`;
   $("power").textContent = a.power ?? "";
+  $("angle").ariaLabel = `Angle ${$("angle").textContent}`;
+  $("power").ariaLabel = `Power ${$("power").textContent}`;
   const item = art.items[a.weapon ?? 0];
-  drawIcon($("weapon").querySelector("canvas"), item.icon);
-  $("weapon").querySelector("span").textContent = aim ? `${item.name} ×${count(a.weapon)}` : "";
+  if (aim || !$("weapon").textContent) {     // hidden while watching, but it keeps its width
+    drawIcon($("weapon").querySelector("canvas"), item.icon);
+    $("weapon").querySelector("span").textContent = aim ? `${item.name} ×${count(a.weapon)}` : item.name;
+  }
   info();
+}
+
+// Tapping the angle or the power shows small buttons for fine changes.
+function tune(id) {
+  for (const key of ["angle", "power"]) {
+    const box = $(key).nextElementSibling;
+    box.hidden = key !== id || !box.hidden;
+    $(key).ariaExpanded = String(!box.hidden);
+    $(key).classList.toggle("on", !box.hidden);
+  }
+}
+$("angle").onclick = () => tune("angle");
+$("power").onclick = () => tune("power");
+
+// Fire sits in the lower right corner.  If it would cover a tank there, it goes to the
+// lower left, or else to the middle.
+function placeFire() {
+  const fire = $("fire"), map = $("canvas").getBoundingClientRect();
+  let best = null, fewest = Infinity;
+  for (const place of ["", "left", "middle"]) {
+    fire.dataset.place = place;
+    const box = fire.getBoundingClientRect();
+    const covered = field.pic.tanks.filter((t) => {
+      const x = map.left + t.x * field.scale, y = map.top + t.y * field.scale;
+      return t.alive && x > box.left - 14 && x < box.right + 14 && y > box.top - 4 && y - 40 < box.bottom;
+    }).length;
+    if (covered < fewest) [best, fewest] = [place, covered];
+    if (!covered) break;
+  }
+  fire.dataset.place = best;
 }
 
 function setAim(changes) {
@@ -745,8 +783,22 @@ $("lobby-back").onclick = () => {
 };
 
 // --------------------------------------------------------------------- start
-addEventListener("resize", () => field.fit());
-new ResizeObserver(() => field.fit()).observe($("field"));
+// Opened from the Home Screen, an iPhone on its side reports a page that is shorter
+// than the screen and leaves a strip empty, so take the height from the screen itself.
+function fill() {
+  const wide = Math.max(screen.width, screen.height), high = Math.min(screen.width, screen.height);
+  const full = navigator.standalone && innerWidth === wide;
+  if (full) document.documentElement.style.setProperty("--full", `${high}px`);
+  else document.documentElement.style.removeProperty("--full");
+}
+function fit() {
+  fill();
+  field.fit();
+  if (aim && !$("battle").hidden) placeFire();
+}
+addEventListener("resize", fit);
+new ResizeObserver(fit).observe($("field"));
+fill();
 for (const kind of ["pointerup", "click", "keydown"]) addEventListener(kind, wakeSound);
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden && socket?.readyState === WebSocket.CLOSED && game) connect(hello);

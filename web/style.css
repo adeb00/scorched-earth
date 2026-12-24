@@ -7,10 +7,10 @@
 }
 * { box-sizing: border-box; margin: 0; -webkit-tap-highlight-color: transparent; }
 [hidden] { display: none !important; }
-html, body { height: 100%; overflow: hidden; overscroll-behavior: none; background: var(--ground);
+html, body { height: var(--full, 100%); overflow: hidden; overscroll-behavior: none; background: var(--ground);
   color: var(--text); -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
   -webkit-text-size-adjust: 100%; }
-.screen { position: fixed; inset: 0; height: 100dvh; display: flex; flex-direction: column; }
+.screen { position: fixed; inset: 0; height: var(--full, 100dvh); display: flex; flex-direction: column; }
 h1 { font-size: 20px; margin-right: auto; } h2, label { display: block; font-size: 14px;
   font-weight: 600; color: var(--soft); margin: 12px 0 6px; }
 button, input, select { font: inherit; color: inherit; min-height: 44px; border-radius: 6px;
@@ -48,26 +48,31 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 #opponents .joined { flex: 1; min-width: 0; min-height: 44px; display: flex; align-items: center; gap: 4px; padding-right: 8px;
   border: 1px solid var(--line); border-radius: 6px; } #opponents .joined small { margin-left: auto; color: var(--soft); font-size: 14px; }
 
-/* Thumbs rest at the lower corners: aim on the left, power and Fire on the right. */
-#battle { flex-direction: row; gap: 6px; padding: calc(6px + var(--t)) var(--r) calc(6px + var(--b)) var(--l); }
-#field { flex: 1; min-width: 0; position: relative; display: grid; place-items: center;
-  margin: calc(-6px - var(--t)) 0 calc(-6px - var(--b)); }
-#field { touch-action: none; } #canvas { display: block; }
-#info { position: absolute; inset: calc(4px + var(--t)) 6px auto; display: flex; justify-content: space-between;
-  pointer-events: none; font-size: 14px; text-shadow: 0 1px 2px #000, 0 0 4px #000; font-variant-numeric: tabular-nums; }
-#info span { flex: 1; } #info span:last-child { text-align: right; }
-#skip { position: absolute; right: 6px; bottom: 6px; background: #241e19cc; }
-.side { flex: none; width: clamp(58px, 9vw, 80px); display: flex; flex-direction: column; gap: 6px; }
-.side button { flex: 0 1 48px; min-height: 36px; width: 100%; padding: 0 4px; touch-action: none; }
-#weapon { flex-basis: 76px; min-height: 48px; display: flex; flex-direction: column; align-items: center; justify-content: center;
-  gap: 2px; line-height: 1.1; font-size: 12px; overflow: hidden; }
-#weapon span { max-width: 100%; overflow-wrap: anywhere; } #weapon canvas { flex: none; }
-.dial { flex: 0 1 150px; min-height: 98px; margin-top: auto; display: flex; flex-direction: column; }
-.dial button { flex: 1 1 60px; font-size: 24px; line-height: 1; }
-.dial button:first-child { border-radius: 6px 6px 0 0; } .dial button:last-child { border-radius: 0 0 6px 6px; }
-.dial output { flex: none; height: 26px; display: grid; place-items: center; background: var(--ground); font-weight: 600;
-  border-inline: 1px solid var(--line); font-variant-numeric: tabular-nums; }
-#fire { flex-basis: 76px; min-height: 48px; font-size: 18px; }
+/* The map fills the screen; the controls float over the sky and one lower corner. */
+#field { position: absolute; inset: 0; display: grid; place-items: end center; touch-action: none; }
+#canvas { display: block; }
+#controls { position: absolute; inset: calc(6px + var(--t)) var(--r) auto var(--l); display: flex; gap: 6px; pointer-events: none; }
+#controls button { pointer-events: auto; height: 40px; min-height: 0; padding: 0 10px; white-space: nowrap;
+  font-variant-numeric: tabular-nums; }
+#battle button:not(.go) { background: #382e26c0; } #battle button:not(.go):active { background: var(--line); }
+#menu { width: 44px; }
+#weapon { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; gap: 6px; font-size: 14px; }
+#weapon span { overflow: hidden; text-overflow: ellipsis; } #weapon canvas { flex: none; }
+.tune { position: relative; flex: none; } #angle { width: 78px; } #power { width: 62px; } .tune > button { font-weight: 600; }
+.tune > div { position: absolute; z-index: 1; top: calc(100% + 6px); left: 50%; transform: translateX(-50%); display: flex; gap: 6px; }
+#controls .tune > div button { width: 60px; height: 52px; font-size: 24px; line-height: 1; touch-action: none; }
+#wind { flex: none; min-width: 74px; margin-left: auto; align-self: center; text-align: right; font-size: 14px; }
+#gear { flex: none; margin-right: auto; }
+#turn, #round { position: absolute; left: 50%; transform: translateX(-50%); white-space: nowrap; pointer-events: none; font-size: 14px; }
+#turn { top: calc(50px + var(--t)); } #round { bottom: calc(6px + var(--b)); }
+#fire[data-place="middle"] ~ #round { transform: translateX(60px); }
+#turn, #round, #wind { text-shadow: 0 1px 2px #000, 0 0 4px #000; font-variant-numeric: tabular-nums; }
+#controls:has([aria-expanded="true"]) + #turn { visibility: hidden; }
+#fire { position: absolute; right: var(--r); bottom: calc(8px + var(--b)); width: 92px; height: 60px; font-size: 18px;
+  background: #e0482ed0; touch-action: none; }
+#fire[data-place="left"] { right: auto; left: var(--l); } #fire[data-place="middle"] { right: calc(50% - 46px); }
+#skip { position: absolute; left: calc(var(--l) + 50px); top: calc(6px + var(--t)); min-height: 40px; }
+#battle:not(.aiming) :is(#weapon, .tune, #gear, #fire) { visibility: hidden; }
 
 #shop-cash { font-size: 18px; font-weight: 700; color: var(--mark); font-variant-numeric: tabular-nums; }
 #goods { flex: 1; overflow-y: auto; display: grid; gap: 8px; align-content: start;
@@ -97,7 +102,7 @@ blockquote { max-width: 640px; margin: 12px auto; color: var(--soft); } cite { d
 #sheet input { grid-column: 1 / -1; }
 #sheet button b { margin-left: auto; font-weight: 400; color: var(--soft); }
 
-#toast, #offline { position: fixed; left: 50%; top: calc(34px + var(--t)); transform: translateX(-50%);
+#toast, #offline { position: fixed; left: 50%; top: calc(76px + var(--t)); transform: translateX(-50%);
   background: #000c; border: 1px solid var(--line); border-radius: 6px; padding: 8px 14px; z-index: 5; }
 #rotate { position: fixed; inset: 0; z-index: 9; background: var(--ground); display: none; place-items: center;
   text-align: center; font-size: 20px; padding: 24px; }

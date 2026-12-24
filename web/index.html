@@ -75,21 +75,25 @@
 </main>
 
 <main id="battle" class="screen" hidden>
-  <div class="side">
+  <div id="field"><canvas id="canvas" aria-label="Battlefield"></canvas></div>
+  <div id="controls">
     <button id="menu" aria-label="Menu">☰</button>
     <button id="weapon"><canvas width="22" height="22"></canvas><span></span></button>
-    <div class="dial" role="group" aria-label="Angle"><button id="left" aria-label="Turn left">↺</button><output id="angle"></output><button id="right" aria-label="Turn right">↻</button></div>
-  </div>
-  <div id="field">
-    <canvas id="canvas" aria-label="Battlefield"></canvas>
-    <div id="info"><span id="round"></span><strong id="turn"></strong><span id="wind"></span></div>
-    <button id="skip" hidden>Skip ahead</button>
-  </div>
-  <div class="side">
     <button id="gear">Gear</button>
-    <div class="dial" role="group" aria-label="Power"><button id="more" aria-label="More power">+</button><output id="power"></output><button id="less" aria-label="Less power">−</button></div>
-    <button id="fire" class="go">Fire</button>
+    <div class="tune">
+      <button id="angle"></button>
+      <div hidden><button id="left" aria-label="Turn left">↺</button><button id="right" aria-label="Turn right">↻</button></div>
+    </div>
+    <div class="tune">
+      <button id="power"></button>
+      <div hidden><button id="less" aria-label="Less power">−</button><button id="more" aria-label="More power">+</button></div>
+    </div>
+    <span id="wind"></span>
   </div>
+  <strong id="turn"></strong>
+  <button id="fire" class="go">Fire</button>
+  <span id="round"></span>
+  <button id="skip" hidden>Skip ahead</button>
 </main>
 
 <main id="shop" class="screen" hidden>

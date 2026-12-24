@@ -89,6 +89,8 @@ export class Field {
     const box = this.canvas.parentElement;
     this.scale = Math.min(box.clientWidth / this.w, box.clientHeight / this.h);
     if (this.scale <= 0) return;
+    // Names stay below the controls at the top; `clear` is where that starts on the map.
+    this.clear = Math.max(14, 84 - (box.clientHeight - this.h * this.scale)) / this.scale;
     const sharp = Math.min(3, window.devicePixelRatio || 1);
     this.canvas.style.width = `${this.w * this.scale}px`;
     this.canvas.style.height = `${this.h * this.scale}px`;
@@ -211,7 +213,7 @@ export class Field {
     ctx.strokeStyle = "#000c";
     const half = ctx.measureText(text).width / 2 + 2;
     const x = Math.min(this.w - half, Math.max(half, tank.x));
-    const y = Math.max(28 / this.scale, tank.y - up);
+    const y = Math.max(this.clear, tank.y - up);
     ctx.strokeText(text, x, y);
     ctx.fillStyle = colour;
     ctx.fillText(text, x, y);
