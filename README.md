@@ -87,6 +87,19 @@ python play.py --fullscreen   # full screen
 pygame and numpy are not present on the current interpreter. The `./scorch.sh` launcher
 does the same.
 
+## Playing in a phone browser
+
+An online version is being built; see [docs/PLAN.md](docs/PLAN.md). For now one person
+can play against the computer in a browser, on a phone held sideways.
+
+```
+pip install -r server/requirements.txt
+python -m server --host 0.0.0.0
+```
+
+Then open `http://<address of this computer>:8080` on a phone on the same Wi-Fi.
+Leave out `--host 0.0.0.0` to allow only this computer. Pygame is not needed.
+
 ## Controls
 
 | Input | Action |

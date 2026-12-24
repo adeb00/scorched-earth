@@ -1,0 +1,341 @@
+// Draws the battlefield.  Shapes and colours follow scorch/render.py.
+
+const SKIES = {                      // [top, bottom]; the server adds SHADED
+  PLAIN: [[30, 80, 170], [30, 80, 170]],
+  SUNSET: [[252, 252, 0], [150, 40, 60]],
+  STORMY: [[24, 26, 38], [50, 54, 72]],
+  CAVERN: [[10, 8, 6], [36, 28, 22]],
+  STARS: [[4, 4, 16], [4, 4, 16]],
+  BLACK: [[0, 0, 0], [0, 0, 0]],
+};
+const TANK_SIZE = 1.6;               // tanks are drawn as wide as the area that can be hit
+const TRAIL = 14;                    // frames that a shot's trail stays visible
+const css = ([r, g, b], a = 1) => `rgba(${r | 0},${g | 0},${b | 0},${a})`;
+const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
+
+// Land arrives as [x, y, width, height, data]: zlib, one column after another.
+export async function unpackLand(patch) {
+  const packed = Uint8Array.from(atob(patch[4]), (c) => c.charCodeAt(0));
+  const stream = new Blob([packed]).stream().pipeThrough(new DecompressionStream("deflate"));
+  return [...patch.slice(0, 4), new Uint8Array(await new Response(stream).arrayBuffer())];
+}
+
+export function drawIcon(canvas, [w, h, cells]) {
+  const ctx = canvas.getContext("2d");
+  const size = Math.max(1, Math.floor(canvas.width / Math.max(w, h)));
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  const left = (canvas.width - w * size) >> 1, top = (canvas.height - h * size) >> 1;
+  cells.forEach((colour, i) => {
+    if (!colour) return;
+    ctx.fillStyle = colour === "#000000" ? "#777" : colour;
+    ctx.fillRect(left + (i % w) * size, top + Math.floor(i / w) * size, size, size);
+  });
+}
+
+export function drawTank(ctx, design, x, y, angle, colour, size = TANK_SIZE) {
+  const a = (angle * Math.PI) / 180;
+  const [tx, ty] = design.turret;
+  ctx.strokeStyle = colour;
+  ctx.lineWidth = size;
+  ctx.beginPath();
+  ctx.moveTo(x + tx * size, y + ty * size);
+  ctx.lineTo(x + (tx + Math.cos(a) * design.barrel) * size, y + (ty - Math.sin(a) * design.barrel) * size);
+  ctx.stroke();
+  for (const [dx, dy, shade] of design.strokes) {
+    ctx.fillStyle = shade === 7 ? "#787878" : shade === 5 ? "#fcfcfc" : colour;
+    ctx.fillRect(x + (dx - 0.5) * size, y + (dy - 1) * size, size + 0.15, size + 0.15);
+  }
+}
+
+export class Field {
+  constructor(canvas, art) {
+    this.canvas = canvas;
+    this.ctx = canvas.getContext("2d");
+    this.art = art;
+    this.skies = { ...SKIES, ...art.sky };
+    this.land = document.createElement("canvas");
+    this.sky = document.createElement("canvas");
+    this.scale = 1;
+  }
+
+  start(game) {
+    this.players = game.players;
+    this.you = game.you;
+    [this.w, this.h] = game.size;
+    for (const c of [this.land, this.sky]) [c.width, c.height] = game.size;
+    this.show(game.picture);
+    this.fit();
+  }
+
+  // Replace the whole picture.  `land` must already be unpacked.
+  show(picture) {
+    this.pic = { ...picture };
+    this.trail = [];
+    this.land.getContext("2d").clearRect(0, 0, this.w, this.h);
+    this.paintLand(picture.land);
+    this.paintSky();
+  }
+
+  step(frame) {
+    Object.assign(this.pic, frame);
+    if (frame.land) this.paintLand(frame.land);
+    if (frame.sky) this.paintSky();
+    this.trail.push(this.pic.shots);
+    if (this.trail.length > TRAIL) this.trail.shift();
+  }
+
+  fit() {
+    if (!this.w) return;
+    const box = this.canvas.parentElement;
+    this.scale = Math.min(box.clientWidth / this.w, box.clientHeight / this.h);
+    if (this.scale <= 0) return;
+    const sharp = Math.min(3, window.devicePixelRatio || 1);
+    this.canvas.style.width = `${this.w * this.scale}px`;
+    this.canvas.style.height = `${this.h * this.scale}px`;
+    this.canvas.width = Math.round(this.w * this.scale * sharp);
+    this.canvas.height = Math.round(this.h * this.scale * sharp);
+  }
+
+  // Screen position -> battlefield position.
+  locate(event) {
+    const box = this.canvas.getBoundingClientRect();
+    return [(event.clientX - box.left) / this.scale, (event.clientY - box.top) / this.scale];
+  }
+
+  colour(index) {
+    return css(this.art.palette[index]);
+  }
+
+  paintLand([x, y, w, h, cells]) {
+    const image = new ImageData(w, h);
+    const { palette, digger, diggerBase } = this.art;
+    for (let i = 0, col = 0; col < w; col++) {
+      for (let row = 0; row < h; row++, i++) {
+        const v = cells[i];
+        const rgb = v === 0x50 || (v >= 0x58 && v <= 0x68) ? palette[v] : digger[v - diggerBase];
+        if (rgb) image.data.set([...rgb, 255], (row * w + col) * 4);
+      }
+    }
+    this.land.getContext("2d").putImageData(image, x, y);
+  }
+
+  paintSky() {
+    const ctx = this.sky.getContext("2d");
+    const [top, bottom] = this.skies[this.pic.sky] || this.skies.SHADED;
+    for (let band = 0; band < 30; band++) {
+      ctx.fillStyle = css(mix(top, bottom, band / 29));
+      ctx.fillRect(0, Math.floor((band * this.h) / 30), this.w, Math.ceil(this.h / 30) + 1);
+    }
+    if (this.pic.sky !== "STARS") return;
+    for (let i = 0, n = 7; i < 300; i++) {
+      n = (n * 48271) % 2147483647;
+      ctx.fillStyle = css([1, 1, 1].map(() => 160 + (n % 96)));
+      ctx.fillRect(n % this.w, (n >> 11) % this.h, 1, 1);
+    }
+  }
+
+  // `aim` is {angle, power} while this player aims; `target` is a chosen spot.
+  render(aim, target) {
+    if (!this.pic) return;
+    const { ctx, pic } = this;
+    const zoom = this.canvas.width / this.w;
+    ctx.setTransform(zoom, 0, 0, zoom, 0, 0);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(this.sky, 0, 0);
+    const flash = Math.max(0, ...pic.flashes.map(flashLevel));
+    if (flash) this.wash(flash);
+    ctx.drawImage(this.land, 0, 0);
+    if (flash) this.wash(flash * 0.25);
+
+    for (const [x, y, c] of pic.trace_marks) this.dot(x, y, this.colour(c), 1);
+    for (const { pts } of pic.active_bolts) {
+      this.line(pts, "#5a78ff", 3);
+      this.line(pts, "#fffff0", 1);
+    }
+    for (const r of pic.plasma_rings) this.ring(r.x, r.y, r.r, "#a23c3c");
+    for (const b of pic.beams) this.line(b.pts, this.colour(0xe6), 2);
+    pic.tanks.forEach((t, i) => this.tank(t, i, aim));
+    this.shots();
+    for (const e of pic.explosions) this.explosion(e);
+    for (const f of pic.death_fountains) this.ghost(f);
+    for (const e of pic.throe_fx) this.throe(e);
+    if (aim) this.guide(aim);
+    if (target) {
+      this.ring(target[0], target[1], 9, "#ffd84a");
+      this.dot(target[0] - 1, target[1] - 1, "#ffd84a", 2);
+    }
+    if (pic.speech) this.label(pic.speech.text, pic.tanks[pic.speech.tank], 46, "#fff");
+  }
+
+  wash(level) {
+    this.ctx.fillStyle = `rgba(255,255,235,${level * 0.8})`;
+    this.ctx.fillRect(0, 0, this.w, this.h);
+  }
+
+  dot(x, y, colour, size) {
+    this.ctx.fillStyle = colour;
+    this.ctx.fillRect(x, y, size, size);
+  }
+
+  line(points, colour, width) {
+    const { ctx } = this;
+    ctx.strokeStyle = colour;
+    ctx.lineWidth = width;
+    ctx.beginPath();
+    for (const [x, y] of points) ctx.lineTo(x, y);
+    ctx.stroke();
+  }
+
+  ring(x, y, r, colour) {
+    const { ctx } = this;
+    ctx.strokeStyle = colour;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(x, y, Math.max(0.5, r), 0, 7);
+    ctx.stroke();
+  }
+
+  disc(x, y, r, colour) {
+    this.ctx.fillStyle = colour;
+    this.ctx.beginPath();
+    this.ctx.arc(x, y, Math.max(0.5, r), 0, 7);
+    this.ctx.fill();
+  }
+
+  label(text, tank, up, colour) {
+    const { ctx } = this;
+    ctx.font = `600 ${11 / this.scale}px system-ui, sans-serif`;
+    ctx.textAlign = "center";
+    ctx.lineWidth = 3 / this.scale;
+    ctx.lineJoin = "round";
+    ctx.strokeStyle = "#000c";
+    const half = ctx.measureText(text).width / 2 + 2;
+    const x = Math.min(this.w - half, Math.max(half, tank.x));
+    const y = Math.max(28 / this.scale, tank.y - up);
+    ctx.strokeText(text, x, y);
+    ctx.fillStyle = colour;
+    ctx.fillText(text, x, y);
+  }
+
+  tank(t, i, aim) {
+    const { ctx } = this;
+    const player = this.players[i];
+    if (!t.alive) {
+      ctx.fillStyle = "#282828";
+      ctx.fillRect(t.x - 7, t.y - 3, 14, 3);
+      return;
+    }
+    const colour = this.colour(t.color);
+    const [x, y] = t.chute || [t.x, t.y];
+    const angle = aim && i === this.you ? aim.angle : t.angle;
+    drawTank(ctx, this.art.tanks[player.icon], x, y, angle, colour);
+    if (t.chute) {
+      ctx.fillStyle = css(this.art.palette[t.color].map((v) => Math.min(255, v + 70)));
+      ctx.beginPath();
+      ctx.arc(x, y - 18, 11, Math.PI, 0);
+      ctx.fill();
+      this.line([[x - 11, y - 18], [x, y - 6], [x + 11, y - 18]], ctx.fillStyle, 0.7);
+      return;
+    }
+    if (t.shield_hp > 0) {
+      this.ring(x, y - 4, 15, "#78c8ff");
+      const name = this.art.items[t.shield_item].name;
+      if (name === "Mag Deflector") this.ring(x, y - 4, 18, "#78c8ff");
+      if (name === "Force Shield" || name === "Super Mag") this.ring(x, y - 4, 14, "#78c8ff");
+    }
+    ctx.fillStyle = "#3c0000";
+    ctx.fillRect(x - 11, y - 27, 22, 3);
+    ctx.fillStyle = "#00dc00";
+    ctx.fillRect(x - 11, y - 27, (22 * Math.max(0, Math.min(100, t.health))) / 100, 3);
+    this.label(player.name, t, 30, colour);
+    if (this.pic.shooter === i && (this.pic.phase === "aim" || this.pic.phase === "turn_start")) {
+      ctx.fillStyle = "#ffd84a";
+      const top = y - 32 - 11 / this.scale;
+      ctx.beginPath();
+      ctx.moveTo(x, top);
+      ctx.lineTo(x - 5, top - 7);
+      ctx.lineTo(x + 5, top - 7);
+      ctx.fill();
+    }
+  }
+
+  shots() {
+    this.trail.forEach((shots, age) => {
+      for (const [x, y] of shots) this.dot(x, y, `rgba(255,255,255,${(0.5 * age) / TRAIL})`, 1.2);
+    });
+    for (const [x, y] of this.pic.shots) {
+      this.dot(x - 1.5, y - 0.5, "#fff", 0);
+      this.ctx.fillRect(x - 2, y - 0.5, 5, 2);
+      this.ctx.fillRect(x - 0.5, y - 2, 2, 5);
+    }
+  }
+
+  explosion(e) {
+    if (e.style === "stamp") return this.disc(e.x, e.y, e.maxr, "#5a3c1e");
+    const r = e.phase === 0 ? Math.min(e.maxr, Math.max(1, e.frame * e.step)) : e.maxr;
+    const fade = e.phase === 2 ? 1 - 0.9 * Math.min(1, e.frame / 25) : 1;
+    const red = (level) => css([(24 + 228 * Math.min(1, level)) * fade, 0, 0]);
+    if (e.style === "nuke") {
+      this.disc(e.x, e.y, r, red(8 / 21));
+      this.disc(e.x, e.y, r * 0.7, red(0.75));
+      return this.disc(e.x, e.y, r * 0.4, red(1));
+    }
+    this.disc(e.x, e.y, r, red(1 - (r / e.maxr) * (20 / 21)));
+    this.disc(e.x, e.y, e.phase === 0 ? r / 3 : r * 0.45, red(1));
+  }
+
+  ghost(f) {                          // the pilot leaves a wrecked tank
+    const c = this.colour(f.color);
+    this.dot(f.col - 3, f.y - 1, "#3c3c3c", 0);
+    this.ctx.fillRect(f.col - 3, f.y, 7, 1.5);
+    this.dot(f.col - 1.5, f.y + 3, c, 5);
+  }
+
+  throe(e) {
+    const base = this.art.palette[e.color];
+    const dim = css(base), hot = css(base.map((v) => Math.min(255, v + 90)));
+    const put = (x, y, c) => this.dot(x, y, c, 2);
+    const f = e.frame, { x, y } = e;
+    if (e.kind === "spiral") {
+      for (let a = 0; a < f * 0.5; a += 0.32) {
+        const r = 2 + 1.6 * a;
+        put(x + r * Math.cos(a), y - r * Math.sin(a), Math.floor(a * 2) % 2 ? hot : dim);
+      }
+    } else if (e.kind === "ball") {
+      this.disc(x, y, 2 + f * 0.9, "#7882dc");
+      this.ring(x, y, 1 + f * 0.9, "#c8c8ff");
+    } else if (e.kind === "ring") {
+      const far = 3 + f * 1.7;
+      for (let k = 0; k < 12; k++) {
+        const a = (k * Math.PI) / 6 + f * 0.04;
+        for (let r = 3; r < far; r += 2) put(x + r * Math.cos(a), y - r * Math.sin(a), r > far - 6 ? hot : dim);
+      }
+    } else if (e.kind === "fireworks" && f <= Math.floor(e.life / 2)) {
+      for (let j = 0; j < 6; j++) {
+        for (let up = 0; up < f * 4; up += 3) put(x + (j - 2.5) * 6, y - up, up > f * 4 - 8 ? hot : dim);
+      }
+    } else if (e.kind === "sink") {
+      for (let k = 0; k < 16; k++) put(x + (k - 8) * 2, y - 6 + ((f + k * 3) % 14), (f + k) % 2 ? hot : dim);
+    } else {
+      for (const p of e.parts || []) {
+        put(p[0], p[1], hot);
+        put(p[0], p[1] - 1, dim);
+      }
+    }
+  }
+
+  guide({ angle, power }) {
+    const t = this.pic.tanks[this.you];
+    const a = (angle * Math.PI) / 180, length = 20 + power / 4;
+    const { ctx } = this;
+    ctx.setLineDash([4, 4]);
+    this.line([[t.x + 16 * Math.cos(a), t.y - 4 - 16 * Math.sin(a)],
+               [t.x + length * Math.cos(a), t.y - 4 - length * Math.sin(a)]], "#ffd84a", 1.2);
+    ctx.setLineDash([]);
+  }
+}
+
+function flashLevel({ frame, up, down }) {
+  if (frame < 0) return 0;
+  return frame <= up ? frame / up : Math.max(0, 1 - (frame - up) / down);
+}

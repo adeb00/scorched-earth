@@ -22,6 +22,7 @@ class Terrain:
         self.h = height
         # grid[x, y] = palette index.  Matches pygame surfarray.pixels2d layout.
         self.grid = np.zeros((width, height), dtype=np.uint8)
+        self.has_roof = False       # CAVERN rock ceiling: attached, so it never falls
 
     # ---- pixel access (DAT_5f38_eef8 / eef4) ----
     def read(self, x, y):
@@ -83,6 +84,7 @@ class Terrain:
     # ---- generation ----
     def generate(self, cfg, rng, mtn_files=None):
         self.grid[:] = C.COL_SKY
+        self.has_roof = False
         # Use the real scanned .MTN mountains when available (the user-chosen
         # terrain source); MTN_PERCENT gates the blend with procedural land, but
         # default to mountains-present when files exist.
@@ -370,6 +372,8 @@ class Terrain:
             while y < h and is_d[y]:               # walk through the dirt body
                 y += 1
             run_bottom = y                         # first non-dirt row below the run
+            if top == 0 and self.has_roof:         # the cavern ceiling holds itself up
+                continue
             if run_bottom >= h:
                 return                             # run rests on the floor: not suspended
             # run_bottom is a gap (sky).  Find the landing: the next solid below the

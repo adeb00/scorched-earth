@@ -27,3 +27,6 @@ saves/
 # OS
 .DS_Store
 Thumbs.db
+
+# Online game rooms
+rooms.sqlite3*

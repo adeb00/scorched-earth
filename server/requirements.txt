@@ -1,0 +1,3 @@
+# The online game does not need pygame.
+aiohttp>=3.9
+numpy>=1.26

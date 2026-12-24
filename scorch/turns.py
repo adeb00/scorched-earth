@@ -33,6 +33,7 @@ from .weapons import Item
 
 FPS = 60
 MAX_TURN_FRAMES = FPS * 120          # safety stop; normal turns take 1-5 seconds
+MAX_TAIL_FRAMES = FPS * 4            # longest wait for leftover effects to fade
 SAVE_FORMAT = 1                      # bump when old rooms can no longer be loaded
 
 # Lists of visual effects, sent as the engine keeps them.
@@ -121,22 +122,25 @@ def needs_play(gs):
 def play_turn(gs):
     """Run to the next turn boundary and return the replay as JSON-ready data.
 
-    `start` is the full picture; each frame then holds only what changed."""
+    `start` is the full picture; each frame then holds only what changed.  When
+    the game then waits for people, the replay also covers effects fading out,
+    because nothing moves on the server until the next turn."""
     if gs.phase in (SYNC_AIM, SYNC_VOLLEY) or not needs_play(gs):
         raise TurnError("the game is waiting for a player")
     with _lock:
-        previous = _picture(gs)
+        previous = picture(gs)
         grid = gs.terrain.grid.copy()
-        start = dict(previous, land=_land_patch(grid, 0, 0))
+        start = full_picture(gs)
         frames = []
         sounds = gs.__dict__.pop("pending_sounds", [])
         acted = gs.phase != TURN_START
+        tail = 0
         while True:
             if len(frames) >= MAX_TURN_FRAMES:
                 raise RuntimeError("turn did not finish")
             before = gs.phase
             sounds += _record_sounds(lambda: gs.update(1 / FPS))
-            current = _picture(gs)
+            current = picture(gs)
             frame = {k: v for k, v in current.items() if v != previous[k]}
             patch = _land_changes(grid, gs.terrain.grid)
             if patch:
@@ -147,25 +151,35 @@ def play_turn(gs):
                 sounds = []
             frames.append(frame)
             previous = current
+            if gs.phase == AIM and not gs.current_shooter.alive:
+                gs.phase = SETTLE             # lightning struck the tank whose turn it is
             if gs.phase in (AIM, ROUND_END, SHOP, GAME_OVER):
-                break
+                tail += 1
+                if tail > MAX_TAIL_FRAMES or not _effects_fading(gs):
+                    break
+                continue
             acted = acted or gs.phase in (FIRING, SETTLE)
             if gs.phase == TURN_START and before != TURN_START and acted:
                 break
         return {"fps": FPS, "size": [gs.w, gs.h], "start": start, "frames": frames}
 
 
+def _effects_fading(gs):
+    return bool(gs.flashes or gs.active_bolts or gs._digger_cycle)
+
+
 def _record_sounds(action):
     heard = []
+    previous = sfx.recorder
     sfx.recorder = lambda event, kw: heard.append([event, _plain(kw)])
     try:
         action()
     finally:
-        sfx.recorder = None
+        sfx.recorder = previous
     return heard
 
 
-def _picture(gs):
+def picture(gs):
     """Everything all players may see, except the land."""
     pic = {name: _plain(getattr(gs, name)) for name in _EFFECTS}
     pic["shots"] = [[p.sx, p.sy, p.weapon.idx] for p in gs.projectiles if p.active]
@@ -177,6 +191,11 @@ def _picture(gs):
     pic["sky"] = gs.live_sky
     pic["round"] = gs.round_index
     return pic
+
+
+def full_picture(gs):
+    """picture() plus the land: all a phone needs to start drawing."""
+    return dict(picture(gs), land=_land_patch(gs.terrain.grid, 0, 0))
 
 
 def _tank(t):

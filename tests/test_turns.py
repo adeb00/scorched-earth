@@ -130,6 +130,12 @@ class TurnTests(unittest.TestCase):
             self.assertEqual(gs.projectiles, [])
             self.assertIs(gs.current_shooter, gs.tanks[gs.firing_order[0]])
 
+    def test_cavern_roof_stays_up(self):
+        for n, (gs, _) in enumerate(play(7, rounds=1, SKY="CAVERN")):
+            if n == 5:
+                break
+        self.assertGreater(np.mean(gs.terrain.grid[:, 0] > 0), 0.5)
+
     def test_old_saves_are_refused(self):
         with self.assertRaises(turns.SaveFormatError):
             turns.load_game(b"\x00old")

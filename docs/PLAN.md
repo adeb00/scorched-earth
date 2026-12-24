@@ -9,8 +9,8 @@ Private, invite-only and non-commercial.
 - **Screen:** replace the pygame UI with a web page built for phones.
 - **Login:** nickname plus room code. No passwords or accounts.
 - **Hosting:** a small Debian VM on Proxmox at home, with rooms in a SQLite file.
-- **Access:** a tunnel, so no router ports are opened. Start with Tailscale Funnel,
-  which needs no DNS changes.
+- **Access:** a free tunnel (Tailscale Funnel), so no router ports are opened and no
+  domain or DNS changes are needed.
 - **Mode:** turn-based (Sequential) first. Real-time mode comes later, if at all.
 - **World size:** 960x440 for everyone, scaled to fit each phone.
 
@@ -49,12 +49,21 @@ The code is in `scorch/turns.py`. Run its tests with
 
 ## Step 1: Phone UI, landscape
 
-- [ ] Battlefield canvas: terrain, tanks, shots, explosions and wind.
-- [ ] Touch controls: drag to aim, +/- buttons, weapon picker, Fire button.
-- [ ] Touch-sized shop, inventory, shields, rankings and game setup.
-- [ ] Notch-safe layout, rotate prompt, sound after first tap, home-screen install.
+- [x] Battlefield canvas: terrain, tanks, shots, explosions and wind.
+- [x] Touch controls: drag to aim, +/- buttons, weapon picker, Fire button.
+- [x] Touch-sized shop, inventory, shields, rankings and game setup.
+- [x] Notch-safe layout, rotate prompt, sound after first tap, home-screen install.
+
+- [ ] Try it on real phones. So far it is tested in Chrome at three phone sizes.
 
 Done when a full game against the AI can be finished on a phone.
+
+The server is in `server/` and the page in `web/`. The README says how to run them.
+Two rules differ from the desktop version:
+
+- Once every person is out, the computers get 12 more turns and then the round ends.
+  They can otherwise miss each other for hundreds of turns.
+- Shields must be bought before they can be raised, and guidance is used up.
 
 ## Step 2: Join and play together
 

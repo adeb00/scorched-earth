@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Scorched Earth</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#14110f">
+<meta name="robots" content="noindex">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Scorched Earth">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="app.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="main.js"></script>
+</head>
+<body>
+
+<main id="setup" class="screen" hidden>
+  <header class="bar">
+    <h1>Scorched Earth</h1>
+    <button id="continue" class="quiet" hidden>Continue game</button>
+    <button id="start" class="go">Start game</button>
+  </header>
+  <div class="columns">
+    <section>
+      <label for="name">Your name</label>
+      <input id="name" autocomplete="off" autocapitalize="words" spellcheck="false">
+      <h2>Your tank</h2>
+      <div id="tanks" class="picks"></div>
+      <h2>Rounds</h2>
+      <div id="rounds" class="picks"></div>
+      <h2>Starting cash</h2>
+      <div id="cash" class="picks"></div>
+    </section>
+    <section>
+      <h2>Computer opponents</h2>
+      <div id="computers"></div>
+      <button id="add">Add opponent</button>
+      <p class="note">Based on Scorched Earth by Wendell Hicken. A private, non-commercial tribute.</p>
+    </section>
+  </div>
+</main>
+
+<main id="battle" class="screen" hidden>
+  <div id="field">
+    <canvas id="canvas" aria-label="Battlefield"></canvas>
+    <div id="info"><span id="round"></span><strong id="turn"></strong><span id="wind"></span></div>
+    <button id="skip" hidden>Skip ahead</button>
+  </div>
+  <div id="controls">
+    <button id="menu" aria-label="Menu">☰</button>
+    <button id="weapon"><canvas width="22" height="22"></canvas><span></span></button>
+    <button id="gear">Gear</button>
+    <div class="dial"><button id="left" aria-label="Turn left">◀</button><output id="angle"></output><button id="right" aria-label="Turn right">▶</button></div>
+    <div class="dial"><button id="less" aria-label="Less power">−</button><output id="power"></output><button id="more" aria-label="More power">+</button></div>
+    <button id="fire" class="go">Fire</button>
+  </div>
+</main>
+
+<main id="shop" class="screen" hidden>
+  <header class="bar">
+    <h1>Shop</h1><span id="shop-cash"></span>
+    <button id="shop-weapons" class="tab">Weapons</button>
+    <button id="shop-gear" class="tab">Gear</button>
+    <button id="shop-done" class="go">Start round</button>
+  </header>
+  <div id="goods"></div>
+</main>
+
+<main id="ranks" class="screen" hidden>
+  <header class="bar"><h1 id="ranks-title"></h1><span id="ranks-left"></span>
+    <button id="ranks-next" class="go"></button></header>
+  <div id="ranks-body"></div>
+</main>
+
+<dialog id="sheet"><header class="bar"><h1></h1><button class="quiet" id="sheet-close">Close</button></header><div></div></dialog>
+<div id="toast" role="status" hidden></div>
+<div id="offline" role="status" hidden>Reconnecting…</div>
+<div id="rotate"><p>Turn your phone sideways to play.</p></div>
+<noscript>This game needs JavaScript.</noscript>
+</body>
+</html>

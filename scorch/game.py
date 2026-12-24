@@ -2151,6 +2151,10 @@ class GameState:
         self.ranking = scoring.rank(self)
         self.phase = ROUND_END
 
+    def finish_round(self):
+        """End the round now, between turns; every living tank has survived it."""
+        self._end_round()
+
     def mass_kill(self):
         """System Menu -> Mass Kill (SCORCH.DOC:L1461-1469): kill EVERY tank, split
         the round's survival pool EQUALLY across all tanks with NO win/survival

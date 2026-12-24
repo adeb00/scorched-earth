@@ -297,6 +297,7 @@ def install_cavern_ceiling(state):
     crust = C.DIRT_SHADE_HI
     grid = state.terrain.grid
     grid[:, 0:rows] = fill
+    state.terrain.has_roof = True           # keeps settle() from dropping it
     if rows >= 1:
         grid[:, rows - 1:rows] = crust      # a crust row at the cave-floor edge
     return rows
