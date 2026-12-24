@@ -42,7 +42,7 @@ Measured on a Mac in two games at 960x440 with 6 tanks (2 human, 4 AI):
 - [x] Save a game completely, with compressed terrain.
 - [x] Compute a turn in one call and return a replay, including sound events.
 - [x] Tests: saving and reloading every turn gives exactly the same game.
-- [ ] Decide: fix the free shot a computer tank can get when a new round starts?
+- [x] Fix the free shot a computer tank could get when a new round starts.
 
 The code is in `scorch/turns.py`. Run its tests with
 `python -m unittest tests.test_turns`.

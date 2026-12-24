@@ -121,6 +121,15 @@ class TurnTests(unittest.TestCase):
         turns.take_shot(gs, me, 45, 500, 0)
         self.assertTrue(any("sounds" in f for f in turns.play_turn(gs)["frames"]))
 
+    def test_new_round_starts_with_the_first_tank_in_order(self):
+        for seed in range(6):
+            gs = make_game(seed, humans=0)
+            gs.current_shooter = gs.tanks[-1]      # last to act in the round before
+            gs.begin_next_round()
+            gs.update(1 / 60)
+            self.assertEqual(gs.projectiles, [])
+            self.assertIs(gs.current_shooter, gs.tanks[gs.firing_order[0]])
+
     def test_old_saves_are_refused(self):
         with self.assertRaises(turns.SaveFormatError):
             turns.load_game(b"\x00old")

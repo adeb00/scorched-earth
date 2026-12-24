@@ -279,6 +279,8 @@ class GameState:
         self.last_landing = None
         self.fire_index = 0
         self.timer = 0.0
+        # nobody is up yet: a leftover computer shooter would fire out of turn
+        self.current_shooter = None
         # PLAY_MODE dispatch (catalog 13 s.1.2): SEQUENTIAL keeps the firing-order
         # turn loop; SYNCHRONOUS / SIMULTANEOUS install their own entry phase.
         pm = self.cfg.play_mode
