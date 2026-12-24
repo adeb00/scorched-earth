@@ -13,6 +13,19 @@ let waiting = [];                     // messages to show once the replay ends
 let replay = null;                    // {frames, at}
 let speed = 1;
 let tab = "weapons";
+let lobby = null;                     // latest "lobby" message, until the game starts
+
+// Games this phone is in: {key, code, seen: last turn watched, shown: last results read}
+let mine = JSON.parse(localStorage.getItem("games") || "[]");
+let current = null;                   // the one that is open
+function remember() {
+  mine = mine.slice(-20);
+  localStorage.setItem("games", JSON.stringify(mine));
+}
+function forget(key) {
+  mine = mine.filter((g) => g.key !== key);
+  remember();
+}
 
 // ------------------------------------------------------------------- helpers
 function make(tag, props = {}, ...children) {
@@ -44,6 +57,7 @@ function toast(text) {
 }
 
 // ---------------------------------------------------------------- connection
+const address = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`;
 let socket = null;
 let hello = null;                     // first message to send after connecting
 let retry = 0;
@@ -57,24 +71,25 @@ function connect(first) {
     socket.onclose = null;
     socket.close();
   }
-  const mine = (socket = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`));
-  mine.onopen = () => {
+  const ws = (socket = new WebSocket(address));
+  ws.onopen = () => {
     retry = 0;
     $("offline").hidden = true;
-    mine.send(JSON.stringify(hello));
+    ws.send(JSON.stringify(hello.type === "resume" ? { ...hello, seen: current?.seen } : hello));
   };
   // Unpacking land takes a moment, so keep messages in the order they came.
-  mine.onmessage = (event) => {
+  ws.onmessage = (event) => {
     inbox = inbox.then(async () => {
       const msg = await unpack(JSON.parse(event.data));
-      if (mine === socket) receive(msg);
+      if (ws === socket) receive(msg);
     }).catch((error) => console.error(error));
   };
-  mine.onclose = () => {
-    const key = localStorage.getItem("key");
+  ws.onclose = () => {
+    if (hello.type !== "resume") {     // repeating it could make a second game
+      disconnect();
+      return toast("Could not reach the game server. Try again in a moment.");
+    }
     $("offline").hidden = false;
-    // Never repeat "create": that would start a second game.
-    if (key && hello.type === "create" && game) hello = { type: "resume", key };
     retryTimer = setTimeout(() => connect(hello), Math.min(8000, 500 * 2 ** retry++));
   };
 }
@@ -106,10 +121,17 @@ async function unpack(msg) {
 
 function receive(msg) {
   if (msg.type === "key") {
-    localStorage.setItem("key", msg.key);
+    current = { key: msg.key, code: msg.code, seen: 0 };
+    mine.push(current);
+    remember();
+    history.replaceState(null, "", location.pathname);
     hello = { type: "resume", key: msg.key };
+  } else if (msg.type === "lobby") {
+    lobby = msg;
+    current.code = msg.code;
+    showLobby();
   } else if (msg.type === "gone") {
-    localStorage.removeItem("key");
+    if (current) forget(current.key);
     leave();
     toast("That game is no longer available.");
   } else if (msg.type === "replaced") {
@@ -121,8 +143,12 @@ function receive(msg) {
     if (game) controls();
     $("shop-done").disabled = $("ranks-next").disabled = false;
     play("ui_beep");
-    if (!game) disconnect();
+    if (lobby) showLobby();
+    else if (!game) disconnect();
   } else if (msg.type === "game" && !sameGame(msg)) {
+    lobby = null;
+    away = null;
+    current.code = msg.code;
     waiting = [msg];                  // starting or reconnecting: catch up at once
     replay = null;
   } else {
@@ -150,6 +176,7 @@ function tick(now) {
     for (; owed >= 1 && replay; owed--) {
       const frame = replay.frames[replay.at++];
       if (!frame) {
+        watched(replay.n);
         replay = null;
         while (!replay && waiting.length) next(waiting.shift());
         continue;
@@ -163,6 +190,12 @@ function tick(now) {
   requestAnimationFrame(tick);
 }
 
+function watched(turn) {
+  current.seen = turn;
+  remember();
+}
+
+let away = null;                      // players who are being skipped
 function next(msg) {
   fired = false;
   if (msg.type === "game") {
@@ -175,12 +208,21 @@ function next(msg) {
     aim = null;
     owed = 0;
     field.show(msg.start);
-    replay = { frames: msg.frames, at: 0 };
+    replay = { frames: msg.frames, at: 0, n: msg.n };
+    show("battle");
     if (status) status.your_turn = false;
     controls();
   } else if (msg.type === "status") {
+    const mineBefore = status?.your_turn;
     status = msg;
+    status.until = msg.seconds == null ? null : Date.now() + msg.seconds * 1000;
     speed = 1;
+    watched(msg.turn);
+    const left = msg.away.filter((i) => away && !away.includes(i) && i !== game.you);
+    if (left.length) toast(`${names(left)} ${left.length > 1 ? "are" : "is"} away, so the game goes on without waiting`);
+    away = msg.away;
+    if (msg.your_turn && !mineBefore && people() > 1) navigator.vibrate?.(80);
+    document.title = msg.waiting.includes(game.you) ? "Your turn! Scorched Earth" : "Scorched Earth";
     setTimeout(() => ($("shop-done").disabled = $("ranks-next").disabled = false), 400);
     field.pic.tanks = msg.tanks;
     if (msg.your_turn) {
@@ -190,12 +232,27 @@ function next(msg) {
       aim = null;
       $("sheet").close();
     }
-    if (msg.phase === "shop") shop();
-    else if (msg.rankings) ranks(msg.rankings);
-    else show("battle");
+    place();
     controls();
     if (redoSheet && $("sheet").open) redoSheet();
   }
+}
+
+// Results stay up until you have read them, even when others are shopping already.
+function place() {
+  const { results, phase } = status;
+  if (results && (results.over || current.shown !== results.round)) ranks(results);
+  else if (phase === "shop") shop();
+  else show("battle");
+}
+
+const people = () => game.players.filter((p) => p.human).length;
+const names = (list) => list.map((i) => game.players[i].name).join(", ");
+
+function timeLeft() {
+  if (!status?.until) return "";
+  const minutes = Math.max(1, Math.round((status.until - Date.now()) / 60000));
+  return minutes >= 90 ? `${Math.round(minutes / 60)} hours left` : `${minutes} min left`;
 }
 
 // -------------------------------------------------------------------- battle
@@ -203,7 +260,8 @@ function info() {
   const { round, shooter, wind, phase } = field.pic;
   $("round").textContent = `Round ${Math.min(game.rounds, round + 1)} of ${game.rounds}`;
   $("turn").textContent = shooter == null || phase === "round_end" ? "" :
-    shooter === game.you ? "Your turn" : game.players[shooter].name;
+    (shooter === game.you ? "Your turn" : game.players[shooter].name) +
+    (!replay && timeLeft() ? `, ${timeLeft()}` : "");
   $("wind").textContent = wind === 0 ? "No wind" : wind > 0 ? `Wind ${wind} →` : `← Wind ${-wind}`;
 }
 
@@ -391,8 +449,14 @@ $("menu").onclick = () => sheet("Menu", () => [
     redoSheet();
   } }),
   document.fullscreenEnabled ? make("button", { textContent: document.fullscreenElement ? "Leave full screen" : "Full screen", onclick: fullScreen }) : null,
-  make("button", { textContent: "Leave game", onclick: leave }),
-  make("p", { textContent: "Your game is saved. You can continue it later on this phone." }),
+  make("button", { textContent: "Back to start screen", onclick: leave }),
+  make("button", { textContent: "Play on another device", onclick: moveDevice }),
+  make("button", { textContent: "Quit for good", onclick: () => sheet("Quit for good?", () => [
+    make("p", { textContent: "You cannot come back to this game. Your turns are skipped and the others play on." }),
+    make("button", { textContent: "Quit", className: "go", onclick: quit }),
+    make("button", { textContent: "Keep playing", onclick: () => $("sheet").close() }),
+  ]) }),
+  make("p", { textContent: "Going back to the start screen keeps your place. If others are waiting for you, you have a day to come back." }),
   document.fullscreenEnabled || navigator.standalone ? null :
     make("p", { textContent: "For full screen on iPhone: tap Share, then Add to Home Screen." }),
 ]);
@@ -408,10 +472,39 @@ async function fullScreen() {
   }
 }
 
+// Leave the game or lobby for good.
+function quit() {
+  if (!send({ type: "quit" })) return;
+  forget(current.key);
+  leave();
+}
+
+// A link to copy or share.  Phones only allow the share menu on https pages.
+function linkSheet(title, text, hash) {
+  const url = `${location.origin}/#${hash}`;
+  sheet(title, () => [
+    make("p", { textContent: text }),
+    make("input", { value: url, readOnly: true, ariaLabel: "Link", onclick: (e) => e.target.select() }),
+    make("button", { textContent: "Copy link", onclick: async (e) => {
+      try {
+        await navigator.clipboard.writeText(url);
+      } catch {
+        $("sheet").querySelector("input").select();
+        document.execCommand("copy");
+      }
+      e.target.textContent = "Copied";
+    } }),
+    navigator.share ? make("button", { textContent: "Share", onclick: () => navigator.share({ url }).catch(() => {}) }) : null,
+  ]);
+}
+const moveDevice = () => linkSheet("Play on another device",
+  "Open this link on the other device to take over your place. Keep it to yourself: anyone who has it can play as you.", `key=${current.key}`);
+
 function leave() {
   disconnect();
   $("sheet").close();
-  game = status = aim = replay = null;
+  document.title = "Scorched Earth";
+  game = status = aim = replay = lobby = current = null;
   waiting = [];
   setup();
 }
@@ -421,8 +514,13 @@ function shop() {
   $("shop-cash").textContent = money(status.cash);
   $("shop-weapons").classList.toggle("on", tab === "weapons");
   $("shop-gear").classList.toggle("on", tab === "gear");
+  const others = status.waiting.filter((i) => i !== game.you);
+  $("shop-done").textContent = status.ready ? "Keep shopping" : people() > 1 ? "I'm ready" : "Start round";
+  $("shop-done").classList.toggle("go", !status.ready);
   const top = $("goods").scrollTop;
-  $("goods").replaceChildren(...status.shop
+  const note = !others.length ? null : make("p", { className: "note", textContent:
+    `${status.ready ? "The round starts when everyone is ready. Waiting" : "Also waiting"} for ${names(others)}${timeLeft() ? `, ${timeLeft()}` : ""}.` });
+  $("goods").replaceChildren(...(note ? [note] : []), ...(status.ready ? [] : status.shop)
     .filter((row) => art.items[row.item].offensive === (tab === "weapons"))
     .map((row) => {
       const item = art.items[row.item];
@@ -448,18 +546,22 @@ for (const name of ["weapons", "gear"]) {
 
 // Ignore extra taps until the next screen arrives.
 function ready() {
-  $("shop-done").disabled = $("ranks-next").disabled = send({ type: "ready" });
+  $("shop-done").disabled = $("ranks-next").disabled = send({ type: "ready", ready: !status.ready });
 }
 $("shop-done").onclick = ready;
 
 function ranks({ rows, left, over, quote }) {
   $("ranks-title").textContent = over ? "Final scores" : "Round over";
-  $("ranks-left").textContent = over ? "" : left === 0 ? "That was the last round" : `${left} ${left === 1 ? "round" : "rounds"} left`;
-  $("ranks-next").textContent = over ? "New game" : left ? "Go to shop" : "Final scores";
+  $("ranks-left").textContent = over ? "" : `${left} ${left === 1 ? "round" : "rounds"} left`;
+  $("ranks-next").textContent = over ? "Done" : "Go to shop";
   $("ranks-next").onclick = over ? () => {
-    localStorage.removeItem("key");
+    forget(current.key);
     leave();
-  } : ready;
+  } : () => {
+    current.shown = status.results.round;
+    remember();
+    place();
+  };
   const cells = (tag, ...texts) => texts.map((t) => make(tag, {}, t));
   const body = rows.map((r, i) => {
     const name = make("span", {}, make("i"), game.players[r.player].name + (r.player === game.you ? " (you)" : ""));
@@ -477,48 +579,112 @@ function ranks({ rows, left, over, quote }) {
 const choices = { name: "", icon: 3, rounds: 3, cash: 50000, computers: [2, 6],
                   ...JSON.parse(localStorage.getItem("setup") || "{}") };
 
-function picks(id, options, key, label) {
+const save = () => localStorage.setItem("setup", JSON.stringify(choices));
+
+function picks(id, options, chosen, label, choose) {
   $(id).replaceChildren(...options.map((value) => make("button", {
-    className: choices[key] === value ? "on" : "",
-    onclick: () => {
-      choices[key] = value;
-      setup();
-    },
+    className: chosen === value ? "on" : "", disabled: !choose, onclick: () => choose(value),
   }, label(value))));
+}
+
+function tankPicture(i, colour) {
+  const canvas = make("canvas", { width: 44, height: 36, title: art.tanks[i].mobile ? "Can drive" : "Cannot drive" });
+  drawTank(canvas.getContext("2d"), art.tanks[i], 22, 32, 60, colour, 2.6);
+  return canvas;
 }
 
 function setup() {
   $("name").value = choices.name;
   $("name").maxLength = art.maxName;
-  picks("tanks", art.tanks.flatMap((t, i) => (t.computerOnly ? [] : [i])), "icon", (i) => {
-    const canvas = make("canvas", { width: 44, height: 36, title: art.tanks[i].mobile ? "Can drive" : "Cannot drive" });
-    drawTank(canvas.getContext("2d"), art.tanks[i], 22, 32, 60, "#fc2828", 2.6);
-    return canvas;
-  });
-  picks("rounds", art.rounds, "rounds", String);
-  picks("cash", art.cash, "cash", money);
-  $("computers").replaceChildren(...choices.computers.map((kind, i) => make("div", {},
-    make("select", { ariaLabel: `Opponent ${i + 1}`, onchange: (e) => (choices.computers[i] = Number(e.target.value)) },
-      ...art.computers.map((name, k) => make("option", { value: k + 1, textContent: name, selected: k + 1 === kind }))),
-    make("button", { textContent: "✕", ariaLabel: "Remove opponent", disabled: choices.computers.length === 1, onclick: () => {
-      choices.computers.splice(i, 1);
+  picks("tanks", art.tanks.flatMap((t, i) => (t.computerOnly ? [] : [i])), choices.icon,
+    (i) => tankPicture(i, "#fc2828"), (i) => {
+      choices.icon = i;
+      save();
       setup();
-    } }))));
-  $("add").disabled = choices.computers.length >= art.maxComputers;
-  $("continue").hidden = !localStorage.getItem("key");
+    });
   show("setup");
+  listGames();
 }
-$("name").oninput = () => (choices.name = $("name").value);
-$("add").onclick = () => {
-  choices.computers.push(choices.computers.at(-1));
-  setup();
+
+// Ask the server how each saved game is doing.
+function listGames() {
+  if (!mine.length) return $("mine").replaceChildren();
+  const ws = new WebSocket(address);
+  ws.onopen = () => ws.send(JSON.stringify({ type: "mine", keys: mine.map((g) => g.key) }));
+  ws.onmessage = (event) => {
+    const { games } = JSON.parse(event.data);
+    ws.close();
+    mine = mine.filter((g) => games.some((o) => o.key === g.key));
+    remember();
+    const order = ["you", "lobby", "others", "over"];
+    const text = { you: "Your turn", lobby: "Not started", others: "Waiting for others", over: "Finished" };
+    games.sort((a, b) => order.indexOf(a.state) - order.indexOf(b.state));
+    $("mine").replaceChildren(...(games.length ? [make("h2", { textContent: "Your games" })] : []),
+      ...games.map((g) => make("button", { onclick: () => resume(g.key) }, make("strong", { textContent: g.code }),
+        make("span", { textContent: g.names.length ? `with ${g.names.join(", ")}` : "only you" }),
+        make(g.state === "you" ? "b" : "small", { textContent: text[g.state] }))));
+  };
+}
+setInterval(() => !$("setup").hidden && !document.hidden && listGames(), 30000);
+
+function resume(key) {
+  current = mine.find((g) => g.key === key);
+  connect({ type: "resume", key });
+}
+
+$("name").oninput = () => {
+  choices.name = $("name").value;
+  save();
 };
-$("start").onclick = () => {
-  localStorage.setItem("setup", JSON.stringify(choices));
-  game = null;
-  connect({ type: "create", ...choices });
+$("create").onclick = () => connect({ type: "create", ...choices });
+$("join").onsubmit = (event) => {
+  event.preventDefault();
+  const code = $("code").value.trim().toUpperCase();
+  if (!code) return toast("Type the code your friend gave you.");
+  const known = mine.find((g) => g.code === code);
+  $("code").value = "";
+  $("code").blur();
+  $("invited").hidden = true;
+  if (known) return resume(known.key);
+  connect({ type: "join", code, name: choices.name, icon: choices.icon });
 };
-$("continue").onclick = () => connect({ type: "resume", key: localStorage.getItem("key") });
+
+// --------------------------------------------------------------------- lobby
+function showLobby() {
+  const { players, you, code, rounds, cash, computers } = lobby;
+  const host = you === 0;
+  const change = (what) => {
+    Object.assign(choices, { rounds, cash, computers: [...computers] }, what);
+    save();
+    send({ type: "settings", rounds: choices.rounds, cash: choices.cash, computers: choices.computers });
+  };
+  $("lobby-code").textContent = code;
+  $("start").hidden = !host;
+  $("start").disabled = players.length + computers.length < 2;
+  $("lobby-note").textContent = host ? "Tap Invite to send friends the link. Start when everyone is here: nobody can join later."
+    : `Waiting for ${players[0].name} to start the game.`;
+  $("players").replaceChildren(...players.map((p, i) => make("li", {}, tankPicture(p.icon, art.colours[i]),
+    make("strong", { textContent: p.name }), make("small", { textContent: i === you ? "you" : i === 0 ? "made this game" : "" }),
+    host && i ? make("button", { textContent: "✕", ariaLabel: `Remove ${p.name}`, onclick: () => send({ type: "remove", player: i }) }) : null)));
+  picks("rounds", art.rounds, rounds, String, host && ((value) => change({ rounds: value })));
+  picks("cash", art.cash, cash, money, host && ((value) => change({ cash: value })));
+  $("computers").replaceChildren(...computers.map((kind, i) => make("div", {},
+    make("select", { ariaLabel: `Opponent ${i + 1}`, disabled: !host,
+      onchange: (e) => change({ computers: computers.with(i, Number(e.target.value)) }) },
+      ...art.computers.map((name, k) => make("option", { value: k + 1, textContent: name, selected: k + 1 === kind }))),
+    host ? make("button", { textContent: "✕", ariaLabel: "Remove opponent",
+      onclick: () => change({ computers: computers.toSpliced(i, 1) }) }) : null)),
+    ...(host || computers.length ? [] : [make("p", { className: "note", textContent: "None" })]));
+  $("add").hidden = !host;
+  $("add").disabled = computers.length + players.length >= art.maxTanks;
+  $("add").onclick = () => change({ computers: [...computers, computers.at(-1) || 2] });
+  show("lobby");
+}
+$("invite").onclick = () => linkSheet("Invite friends",
+  `Send this link, or let them type the code ${lobby.code}.`, lobby.code);
+$("start").onclick = () => send({ type: "start" });
+$("lobby-back").onclick = leave;
+$("lobby-leave").onclick = quit;
 
 // --------------------------------------------------------------------- start
 addEventListener("resize", () => field.fit());
@@ -527,5 +693,30 @@ for (const kind of ["pointerup", "click", "keydown"]) addEventListener(kind, wak
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden && socket?.readyState === WebSocket.CLOSED && game) connect(hello);
 });
+// After a day of absence your turns are skipped until you touch the screen again.
+addEventListener("pointerdown", () => {
+  if (game && status?.away.includes(game.you)) send({ type: "back" });
+});
+setInterval(() => game && !replay && !$("battle").hidden && info(), 30000);
+
+// Links look like /#ABCDE (join a game) or /#key=... (take over from another device).
+function openLink() {
+  const link = location.hash.slice(1);
+  if (!link) return;
+  history.replaceState(null, "", location.pathname);
+  if (game || lobby) leave();
+  if (link.startsWith("key=")) {
+    const key = link.slice(4);
+    if (!mine.some((g) => g.key === key)) mine.push({ key });
+    remember();
+    return resume(key);
+  }
+  const known = mine.find((g) => g.code === link.toUpperCase());
+  if (known) return resume(known.key);
+  $("code").value = link.slice(0, 5);
+  $("invited").hidden = false;
+}
+addEventListener("hashchange", openLink);
 setup();
+openLink();
 requestAnimationFrame(tick);

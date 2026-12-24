@@ -1,8 +1,8 @@
-"""One game room: who sits where, and what each player may do.
+"""One game room: the lobby, who sits where, and what each player may do.
 
 This file knows the rules but nothing about networking.  handle() applies one
-request from a player and advance() plays out whatever follows.  Both return
-messages as plain dictionaries.
+request from a player and advance() plays out whatever follows.  Messages are plain
+dictionaries.
 """
 from scorch import constants as C, movement, scoring, talk, turns, weapons
 from scorch.config import Config
@@ -23,6 +23,9 @@ MAX_MOVE_STEPS = 20
 # Computer tanks can duel for hundreds of turns.  Once every person is out, they get
 # this many more; then the round ends and whoever is left has survived it.
 TURNS_WITHOUT_PEOPLE = 12
+# How long the others wait for somebody.  After that the player counts as away: their
+# turns are skipped until they open the game again.
+TURN_SECONDS = 24 * 3600
 
 # Turns record their own sounds.  Everything else on the server stays silent.
 sfx.recorder = lambda event, kw: None
@@ -41,42 +44,153 @@ def _whole(msg, key, low, high):
 
 
 class Room:
-    """`seats` maps a player's secret key to their tank number."""
+    """A lobby first, and a running game once `gs` is set.
 
-    def __init__(self, gs, seats):
+    Each seat is {"key", "name", "icon"}: a hash of the player's secret key and how
+    they look.  Seat numbers are tank numbers.  Computers come after the people."""
+
+    # Saved as JSON next to the engine's own data.
+    FIELDS = ("code", "seats", "settings", "turn", "ready", "away", "quit",
+              "results", "turns_without_people", "deadline", "deadline_turn")
+
+    def __init__(self, gs=None, **info):
         self.gs = gs
-        self.seats = seats
+        self.code = ""
+        self.seats = []
+        self.settings = {}
+        self.turn = 0                  # how many replays there have been
+        self.ready = []                # seats that have finished shopping
+        self.away = []                 # seats that ran out of time and are skipped
+        self.quit = []                 # seats that left for good
+        self.results = None            # rankings of the last finished round
+        self.turns_without_people = 0
+        self.deadline = None           # when the people we wait for run out of time
+        self.deadline_turn = None
+        vars(self).update(info)
+
+    def info(self):
+        return {name: getattr(self, name) for name in self.FIELDS}
 
     @classmethod
-    def create(cls, msg, key, seed):
+    def create(cls, msg, key, code):
+        room = cls(code=code)
+        room.configure(msg)
+        room.join(msg, key)
+        return room
+
+    # ----------------------------------------------------------------- lobby
+    def configure(self, msg):
+        computers = msg.get("computers")
+        if (not isinstance(computers, list)
+                or not all(type(c) is int and 1 <= c <= len(COMPUTER_TYPES)
+                           for c in computers)):
+            raise TurnError("choose computer opponents from the list")
+        if len(computers) + max(1, len(self.seats)) > MAX_TANKS:
+            raise TurnError(f"a game has room for {MAX_TANKS} tanks")
+        if msg.get("rounds") not in ROUND_CHOICES or msg.get("cash") not in CASH_CHOICES:
+            raise TurnError("choose the rounds and starting cash from the list")
+        self.settings = {"rounds": int(msg["rounds"]), "cash": int(msg["cash"]),
+                         "computers": computers}
+
+    def join(self, msg, key):
+        if self.gs:
+            raise TurnError("that game has already started")
+        if len(self.seats) + len(self.settings["computers"]) >= MAX_TANKS:
+            raise TurnError("that game is full")
         icon = _whole(msg, "icon", 0, len(TANK_ICONS) - 1)
         if TANK_ICONS[icon][1]:
             raise TurnError("that tank is for computer players")
-        computers = msg.get("computers")
-        if (not isinstance(computers, list) or not 1 <= len(computers) < MAX_TANKS
-                or any(type(c) is not int or not 1 <= c <= len(COMPUTER_TYPES)
-                       for c in computers)):
-            raise TurnError("choose 1 to 9 computer opponents")
-        if msg.get("rounds") not in ROUND_CHOICES or msg.get("cash") not in CASH_CHOICES:
-            raise TurnError("choose the rounds and starting cash from the list")
+        name = wanted = clean_name(msg.get("name"))
+        taken = {s["name"].lower() for s in self.seats}
+        n = 1
+        while name.lower() in taken:
+            n += 1
+            name = f"{wanted[:MAX_NAME - 3]} {n}"
+        self.seats.append({"key": key, "name": name, "icon": icon})
+
+    def seat(self, key):
+        """The seat number for a hashed key, or None."""
+        return next((i for i, s in enumerate(self.seats) if s["key"] == key), None)
+
+    def remove(self, seat):
+        """Take a player out for good.  Returns True when nobody is left."""
+        if not self.gs:
+            del self.seats[seat]               # the next player becomes the host
+            return not self.seats
+        self.seats[seat]["key"] = None
+        self.quit.append(seat)
+        if seat in self.away:
+            self.away.remove(seat)
+        return len(self.quit) == len(self.seats)
+
+    def start(self, seed):
+        if self.gs:
+            raise TurnError("the game has already started")
+        computers = self.settings["computers"]
+        if len(self.seats) + len(computers) < 2:
+            raise TurnError("you need at least one opponent")
         cfg = Config()
-        cfg.MAXROUNDS, cfg.INITIAL_CASH = int(msg["rounds"]), int(msg["cash"])
-        players = [{"name": clean_name(msg.get("name")), "tank_icon": icon}]
+        cfg.MAXROUNDS, cfg.INITIAL_CASH = self.settings["rounds"], self.settings["cash"]
+        players = [{"name": s["name"], "tank_icon": s["icon"]} for s in self.seats]
         for n, kind in enumerate(computers, 1):
             players.append({"name": f"{COMPUTER_TYPES[kind - 1]} {n}", "ai_class": kind,
-                            "tank_icon": (icon + n) % len(TANK_ICONS)})
+                            "tank_icon": (self.seats[0]["icon"] + n) % len(TANK_ICONS)})
         cfg.MAXPLAYERS = len(players)
-        gs = turns.new_game(cfg, *WORLD, players, seed)
-        gs.turns_without_people = 0
-        return cls(gs, {key: 0})
+        self.gs = turns.new_game(cfg, *WORLD, players, seed)
+
+    # --------------------------------------------------------- who we wait for
+    def present(self):
+        return [i for i in range(len(self.seats)) if i not in self.quit and i not in self.away]
+
+    def _playing(self):
+        """The people the game waits for.  When everyone is away it simply pauses."""
+        return self.present() or [i for i in range(len(self.seats)) if i not in self.quit]
+
+    def waiting(self):
+        """Seats that have to do something before the game can go on."""
+        if not self.gs:
+            return []
+        if self.gs.phase == AIM:
+            return [i for i in self._playing() if i == self.gs.current_shooter.player_index]
+        if self.gs.phase == SHOP:
+            return [i for i in self._playing() if i not in self.ready]
+        return []
+
+    def update_deadline(self, now):
+        """Give people TURN_SECONDS, counted from when the game started waiting.
+
+        There is no limit for somebody who keeps nobody else waiting."""
+        if not self.waiting() or len(self.present()) < 2:
+            self.deadline = None
+        elif self.deadline is None or self.deadline_turn != self.turn:
+            self.deadline, self.deadline_turn = now + TURN_SECONDS, self.turn
+
+    def expire(self, now):
+        """Mark the people whose time has run out.  Returns True if there were any."""
+        if self.deadline is None or now < self.deadline:
+            return False
+        self.away += self.waiting()
+        self.deadline = None
+        return True
+
+    def back(self, seat):
+        """A player shows up again.  Returns True if they had been marked away."""
+        if seat not in self.away:
+            return False
+        self.away.remove(seat)
+        return True
 
     # -------------------------------------------------------------- requests
     def handle(self, player, msg):
         """Apply one request.  Returns True when the game may now move on."""
+        if not self.gs:
+            raise TurnError("the game has not started yet")
         action = {"fire": self._fire, "gear": self._gear, "buy": self._buy,
-                  "sell": self._sell, "ready": self._ready}.get(msg.get("type"))
+                  "sell": self._sell, "ready": self._ready,
+                  "back": lambda tank, msg: False}.get(msg.get("type"))
         if action is None:
             raise TurnError("unknown request")
+        self.back(player)
         return bool(action(self.gs.tanks[player], msg))
 
     def _my_turn(self, tank):
@@ -189,46 +303,72 @@ class Room:
         self.gs.economy.sell(tank, slot, weapons.ITEMS[slot].bundle)
 
     def _ready(self, tank, msg):
-        gs = self.gs
-        if gs.phase == SHOP:
-            gs.run_ai_buys()
-            gs.begin_next_round()
-            gs.turns_without_people = 0
-            return True
-        if gs.phase != ROUND_END:
-            raise TurnError("there is nothing to continue")
-        gs.proceed_after_round()
+        if self.gs.phase != SHOP:
+            raise TurnError("the shop is closed")
+        seat = tank.player_index
+        if msg.get("ready") is False:
+            self.ready = [i for i in self.ready if i != seat]
+        elif seat not in self.ready:
+            self.ready.append(seat)
         return True
 
-    # -------------------------------------------------------------- messages
+    # ----------------------------------------------------------------- playing
     def advance(self):
         """Play one turn if the game can move on.  Returns its replay, or None."""
         gs = self.gs
-        if gs.phase == TURN_START and not any(
-                t.alive and t.ai_class == C.AI_HUMAN for t in gs.tanks):
-            if gs.turns_without_people >= TURNS_WITHOUT_PEOPLE:
+        while not turns.needs_play(gs):
+            if gs.phase == GAME_OVER or self.waiting():
+                return None
+            if gs.phase == ROUND_END:
+                self.results = self._rankings()
+                gs.proceed_after_round()
+            elif gs.phase == SHOP:
+                gs.run_ai_buys()
+                gs.begin_next_round()
+                self.ready, self.turns_without_people = [], 0
+            elif gs.phase == AIM:              # this player is away: skip their turn
+                gs.current_shooter = None
+                gs.awaiting_human = False
+                gs.phase = SETTLE
+        if gs.phase == TURN_START and not any(gs.tanks[i].alive for i in self._playing()):
+            if self.turns_without_people >= TURNS_WITHOUT_PEOPLE:
                 gs.finish_round()
-            gs.turns_without_people += 1
-        if not turns.needs_play(gs):
-            return None
-        return dict(turns.play_turn(self.gs), type="replay")
+                return self.advance()
+            self.turns_without_people += 1
+        self.turn += 1
+        return dict(turns.play_turn(gs), type="replay", n=self.turn)
+
+    # -------------------------------------------------------------- messages
+    def lobby(self, player):
+        return {"type": "lobby", "code": self.code, "you": player,
+                "players": [{"name": s["name"], "icon": s["icon"]} for s in self.seats],
+                **self.settings}
+
+    def summary(self, player):
+        """One line for the list of games on the first screen."""
+        names = [s["name"] for i, s in enumerate(self.seats) if i != player]
+        state = ("lobby" if not self.gs else "over" if self.gs.phase == GAME_OVER else
+                 "you" if player in self.waiting() else "others")
+        return {"code": self.code, "names": names, "state": state}
 
     def snapshot(self, player):
         """Everything a phone needs to show the room from scratch."""
         gs = self.gs
         return {
-            "type": "game", "you": player, "size": [gs.w, gs.h],
+            "type": "game", "code": self.code, "turn": self.turn, "you": player, "size": [gs.w, gs.h],
             "rounds": gs.cfg.MAXROUNDS, "picture": turns.full_picture(gs),
-            "players": [{"name": t.name, "icon": t.tank_icon, "human": t.ai_class == C.AI_HUMAN}
-                        for t in gs.tanks],
+            "players": [{"name": t.name, "icon": t.tank_icon, "human": i < len(self.seats)}
+                        for i, t in enumerate(gs.tanks)],
         }
 
-    def status(self, player):
+    def status(self, player, now=0):
         """What the player can do next, including their private supplies."""
         gs, t = self.gs, self.gs.tanks[player]
         out = {
-            "type": "status", "phase": gs.phase,
+            "type": "status", "phase": gs.phase, "turn": self.turn,
             "your_turn": gs.phase == AIM and gs.current_shooter is t,
+            "waiting": self.waiting(), "away": self.away + self.quit,
+            "seconds": max(0, round(self.deadline - now)) if self.deadline else None,
             "tanks": turns.picture(gs)["tanks"],
             "angle": t.angle, "power": t.power, "weapon": t.selected_weapon,
             "cash": t.cash, "items": list(t.inventory), "health": max(0, int(t.health)),
@@ -240,8 +380,9 @@ class Room:
         }
         if gs.phase == SHOP:
             out["shop"] = self._shop(t)
-        if gs.phase in (ROUND_END, GAME_OVER):
-            out["rankings"] = self._rankings()
+            out["ready"] = player in self.ready
+        if gs.phase in (SHOP, GAME_OVER) and self.results:
+            out["results"] = self.results
         return out
 
     def _shop(self, tank):
@@ -265,7 +406,8 @@ class Room:
     def _rankings(self):
         gs = self.gs
         ranked = gs.ranking or scoring.rank(gs)
-        out = {"left": gs.cfg.MAXROUNDS - gs.round_index, "over": gs.phase == GAME_OVER,
+        left = gs.cfg.MAXROUNDS - gs.round_index
+        out = {"round": gs.round_index, "left": left, "over": left <= 0,
                "rows": [{"player": t.player_index, "wins": t.win_counter, "cash": t.cash,
                          "score": t.score} for t in ranked]}
         if out["over"]:

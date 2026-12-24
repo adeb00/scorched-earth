@@ -33,6 +33,15 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .picks { display: flex; flex-wrap: wrap; gap: 6px; }
 .picks canvas { display: block; } .picks button { min-width: 44px; padding: 0 10px; }
 #tanks button { padding: 0 6px; }
+.row { display: flex; gap: 6px; } #code { text-transform: uppercase; letter-spacing: .1em; }
+#code::placeholder { text-transform: none; letter-spacing: 0; }
+#lobby-code { color: var(--mark); letter-spacing: .1em; user-select: text; -webkit-user-select: text; }
+#mine button { width: 100%; display: flex; align-items: center; gap: 8px; text-align: left; margin-bottom: 6px; }
+#mine span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#mine b { color: var(--mark); font-weight: 600; white-space: nowrap; } #mine small { color: var(--soft); white-space: nowrap; font-size: 14px; }
+#players { list-style: none; padding: 0; } #players li { display: flex; align-items: center; gap: 8px; min-height: 44px;
+  border-bottom: 1px solid var(--line); } #players small { color: var(--soft); font-size: 14px; } #players button { margin-left: auto; }
+#lobby-leave { margin-top: 10px; }
 #computers > div { display: flex; gap: 6px; margin-bottom: 6px; }
 
 #field { flex: 1; min-height: 0; position: relative; display: grid; place-items: center;
@@ -58,6 +67,7 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 #shop-cash { font-size: 18px; font-weight: 700; color: var(--mark); font-variant-numeric: tabular-nums; }
 #goods { flex: 1; overflow-y: auto; display: grid; gap: 8px; align-content: start;
   grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); padding: 8px var(--r) calc(8px + var(--b)) var(--l); }
+#goods > .note { grid-column: 1 / -1; margin: 0; font-size: 15px; }
 .item { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px;
   display: grid; grid-template-columns: 26px 1fr auto; gap: 2px 8px; align-items: center; text-align: left; }
 .item p { grid-column: 1 / -1; font-size: 13px; color: var(--soft); }
@@ -79,6 +89,7 @@ blockquote { max-width: 640px; margin: 12px auto; color: var(--soft); } cite { d
   grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
 #sheet > div > button { min-height: 48px; display: flex; align-items: center; gap: 8px; text-align: left; }
 #sheet > div > h2, #sheet > div > p { grid-column: 1 / -1; margin: 2px 0; }
+#sheet input { grid-column: 1 / -1; }
 #sheet button b { margin-left: auto; font-weight: 400; color: var(--soft); }
 
 #toast, #offline { position: fixed; left: 50%; top: calc(34px + var(--t)); transform: translateX(-50%);

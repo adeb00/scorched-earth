@@ -21,8 +21,7 @@
 <main id="setup" class="screen" hidden>
   <header class="bar">
     <h1>Scorched Earth</h1>
-    <button id="continue" class="quiet" hidden>Continue game</button>
-    <button id="start" class="go">Start game</button>
+    <button id="create" class="go">New game</button>
   </header>
   <div class="columns">
     <section>
@@ -30,16 +29,39 @@
       <input id="name" autocomplete="off" autocapitalize="words" spellcheck="false">
       <h2>Your tank</h2>
       <div id="tanks" class="picks"></div>
+      <p class="note">Based on Scorched Earth by Wendell Hicken. A private, non-commercial tribute.</p>
+    </section>
+    <section>
+      <label for="code">Join a friend's game</label>
+      <form id="join" class="row"><input id="code" placeholder="Game code" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false"><button class="go">Join</button></form>
+      <p id="invited" class="note" hidden>You have an invitation. Choose your name and tank, then tap Join.</p>
+      <div id="mine"></div>
+    </section>
+  </div>
+</main>
+
+<main id="lobby" class="screen" hidden>
+  <header class="bar">
+    <button id="lobby-back" class="quiet">Back</button>
+    <h1>Game <span id="lobby-code"></span></h1>
+    <button id="invite">Invite</button>
+    <button id="start" class="go">Start game</button>
+  </header>
+  <div class="columns">
+    <section>
+      <h2>Players</h2>
+      <ul id="players"></ul>
+      <p id="lobby-note" class="note"></p>
+      <button id="lobby-leave" class="quiet">Leave this game</button>
+    </section>
+    <section>
       <h2>Rounds</h2>
       <div id="rounds" class="picks"></div>
       <h2>Starting cash</h2>
       <div id="cash" class="picks"></div>
-    </section>
-    <section>
       <h2>Computer opponents</h2>
       <div id="computers"></div>
       <button id="add">Add opponent</button>
-      <p class="note">Based on Scorched Earth by Wendell Hicken. A private, non-commercial tribute.</p>
     </section>
   </div>
 </main>

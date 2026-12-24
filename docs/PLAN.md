@@ -54,7 +54,7 @@ The code is in `scorch/turns.py`. Run its tests with
 - [x] Touch-sized shop, inventory, shields, rankings and game setup.
 - [x] Notch-safe layout, rotate prompt, sound after first tap, home-screen install.
 
-- [ ] Try it on real phones. So far it is tested in Chrome at three phone sizes.
+- [x] It runs on a real phone.
 
 Done when a full game against the AI can be finished on a phone.
 
@@ -67,18 +67,28 @@ Two rules differ from the desktop version:
 
 ## Step 2: Join and play together
 
-- [ ] Create a room; share a link or code; join with a nickname.
-- [ ] Lobby: player list, tank choice, AI opponents, host settings.
-- [ ] The server accepts actions only from the player whose turn it is.
-- [ ] A private token on each phone lets a player reclaim their tank.
-- [ ] Turn timer, so one absent player cannot block the game.
-- [ ] Everyone shops at the same time.
-- [ ] Limit code guessing; delete rooms after they have been idle.
-- [ ] Proxmox VM: non-admin user, no access to the home network, backups, and an
-      update script.
+- [x] Create a game; share a link or code; join with a nickname.
+- [x] Lobby: player list, tank choice, AI opponents, host settings.
+- [x] The server accepts actions only from the player whose turn it is.
+- [x] A private key on each phone lets a player come back to their tank, also on
+      another device.
+- [x] A time limit of one day, so one absent player cannot block the game.
+- [x] Everyone shops at the same time.
+- [x] People who were away see the turns they missed (up to 30).
+- [x] Limit code guessing; delete games after 14 idle days (2 if never started).
+- [x] Install script and hosting guide: [HOSTING.md](HOSTING.md).
+- [ ] Install it on Proxmox and open the tunnel. The script has not been run on
+      Debian yet.
 
 Done when 3-4 friends on separate networks finish a match, including one
 disconnect and rejoin.
+
+How the time limit works:
+
+- It counts only while somebody else is waiting, so solo games have no limit.
+- A player who runs out of time counts as away. Their turns are skipped at once until
+  they open the game again.
+- When everybody is away the game pauses.
 
 ## Credit
 

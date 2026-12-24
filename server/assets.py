@@ -58,7 +58,9 @@ def build():
                    "about": ABOUT.get(i.name) or ABOUT[i.category], "icon": _icon(i.idx)} for i in weapons.ITEMS],
         "computers": list(rooms.COMPUTER_TYPES),
         "rounds": list(rooms.ROUND_CHOICES), "cash": list(rooms.CASH_CHOICES),
-        "maxComputers": rooms.MAX_TANKS - 1, "maxName": rooms.MAX_NAME,
+        "colours": ["#%02x%02x%02x" % tuple(int(c) for c in palette.build_palette()[palette.tank_color_index(i)])
+                    for i in range(rooms.MAX_TANKS)],
+        "maxTanks": rooms.MAX_TANKS, "maxName": rooms.MAX_NAME,
         "heat": rooms.HEAT,
         "slots": {"parachute": weapons.SLOT_PARACHUTE, "battery": weapons.SLOT_BATTERY,
                   "trigger": weapons.SLOT_CONTACT_TRIGGER},

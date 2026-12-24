@@ -89,16 +89,20 @@ does the same.
 
 ## Playing in a phone browser
 
-An online version is being built; see [docs/PLAN.md](docs/PLAN.md). For now one person
-can play against the computer in a browser, on a phone held sideways.
+Play with friends and the computer in a browser, on a phone held sideways. One person
+makes a game and shares its link or code; the others join from their own phones.
 
 ```
-pip install -r server/requirements.txt
-python -m server --host 0.0.0.0
+python3 -m venv .venv
+.venv/bin/pip install -r server/requirements.txt
+.venv/bin/python -m server --host 0.0.0.0
 ```
 
 Then open `http://<address of this computer>:8080` on a phone on the same Wi-Fi.
 Leave out `--host 0.0.0.0` to allow only this computer. Pygame is not needed.
+
+To play over the internet, see [docs/HOSTING.md](docs/HOSTING.md). The plan and design
+are in [docs/PLAN.md](docs/PLAN.md).
 
 ## Controls
 

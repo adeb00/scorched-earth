@@ -3,6 +3,7 @@ import json
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -10,17 +11,36 @@ from unittest import mock
 from aiohttp.test_utils import TestClient, TestServer
 
 from scorch import weapons
-from scorch.game import AIM, GAME_OVER, ROUND_END, SHOP
+from scorch.game import AIM, GAME_OVER, SHOP
 from scorch.turns import TurnError
-from server.app import make_app
-from server.rooms import Room
+from server import app as server_app
+from server.rooms import TURN_SECONDS, Room
+from server.store import KEEP_LOBBY_SECONDS, KEEP_REPLAYS, KEEP_SECONDS, Store
 
 NEW = {"type": "create", "name": "Ann", "icon": 3, "computers": [6, 4], "rounds": 1,
        "cash": 50000}
 
 
 def make_room(seed=1, **changes):
-    return Room.create(dict(NEW, **changes), "key", seed)
+    room = Room.create(dict(NEW, **changes), "key", "ABCDE")
+    room.start(seed)
+    return room
+
+
+def make_group(*names, seed=1, **changes):
+    """A started game with several people and, unless changed, no computers."""
+    room = Room.create(dict(NEW, name=names[0], **{"computers": [], **changes}), names[0], "ABCDE")
+    for name in names[1:]:
+        room.join({"name": name, "icon": 1}, name)
+    room.start(seed)
+    return room
+
+
+def play_on(room):
+    replays = []
+    while replay := room.advance():
+        replays.append(replay)
+    return replays
 
 
 def to_my_turn(room):
@@ -36,7 +56,7 @@ class RoomTests(unittest.TestCase):
             room.handle(0, msg)
 
     def test_bad_settings_are_refused(self):
-        for bad in ({"icon": 6}, {"icon": "3"}, {"computers": []}, {"computers": [1] * 10},
+        for bad in ({"icon": 6}, {"icon": "3"}, {"computers": []}, {"computers": [1] * 10}, {"computers": [True]},
                     {"computers": [9]}, {"computers": 3}, {"rounds": 2}, {"rounds": [1]},
                     {"cash": -5}):
             with self.subTest(bad=bad), self.assertRaises(TurnError):
@@ -95,7 +115,7 @@ class RoomTests(unittest.TestCase):
         while room.advance():
             pass
         self.assertFalse(me.alive)
-        self.assertEqual(room.gs.phase, ROUND_END)
+        self.assertEqual(room.gs.phase, GAME_OVER)
 
     def test_computers_cannot_duel_for_ever(self):
         for seed, computers in ((8, [6, 4]), (6, [7, 5]), (4, [6, 4])):
@@ -106,7 +126,7 @@ class RoomTests(unittest.TestCase):
             while room.advance():
                 replays += 1
             self.assertLessEqual(replays, 14)
-            self.assertEqual(room.gs.phase, ROUND_END)
+            self.assertEqual(room.gs.phase, GAME_OVER)
 
     def test_whole_game(self):
         room = make_room(rounds=3, computers=[5])
@@ -125,7 +145,95 @@ class RoomTests(unittest.TestCase):
                 room.handle(0, {"type": "ready"})
             while room.advance():
                 pass
-        self.assertEqual(seen, {SHOP, AIM, ROUND_END, GAME_OVER})
+        self.assertEqual(seen, {SHOP, AIM, GAME_OVER})
+        self.assertEqual(room.status(0)["results"]["round"], 3)
+
+    # ------------------------------------------------------------ several people
+    def test_lobby(self):
+        room = Room.create(dict(NEW, computers=[1] * 7), "a", "ABCDE")
+        room.join({"name": "ann", "icon": 0}, "b")
+        room.join({"name": "Bob", "icon": 0}, "c")
+        self.assertEqual([p["name"] for p in room.lobby(1)["players"]], ["Ann", "ann 2", "Bob"])
+        self.assertNotIn("key", json.dumps(room.lobby(1)))
+        with self.assertRaises(TurnError):
+            room.join({"name": "Cy", "icon": 0}, "d")                  # full
+        with self.assertRaises(TurnError):
+            room.configure(dict(NEW, computers=[1] * 8))
+        self.assertFalse(room.remove(0))
+        self.assertEqual((room.seat("a"), room.seat("b"), room.seat("c")), (None, 0, 1))
+        room.start(1)
+        self.assertEqual([t.name for t in room.gs.tanks[:3]], ["ann 2", "Bob", "Moron 1"])
+        with self.assertRaises(TurnError):
+            room.join({"name": "Cy", "icon": 0}, "d")                  # started
+        with self.assertRaises(TurnError):
+            room.start(1)
+
+    def test_only_the_player_whose_turn_it_is_can_act(self):
+        room = make_group("Ann", "Bob", "Cy", cash=0)
+        play_on(room)
+        turn = room.waiting()
+        self.assertEqual(len(turn), 1)
+        for other in {0, 1, 2} - set(turn):
+            self.assertFalse(room.status(other)["your_turn"])
+            for msg in ({"type": "fire", "angle": 90, "power": 100, "weapon": 0},
+                        {"type": "gear", "do": "retreat"}, {"type": "ready"}):
+                with self.assertRaises(TurnError):
+                    room.handle(other, msg)
+
+    def test_everyone_shops_at_the_same_time(self):
+        room = make_group("Ann", "Bob")
+        room.handle(1, {"type": "buy", "item": 1})
+        room.handle(0, {"type": "buy", "item": 1})
+        room.handle(0, {"type": "ready"})
+        self.assertEqual((play_on(room), room.waiting()), ([], [1]))
+        room.handle(0, {"type": "ready", "ready": False})
+        room.handle(1, {"type": "ready"})
+        self.assertEqual((play_on(room), room.waiting()), ([], [0]))
+        room.handle(0, {"type": "ready"})
+        self.assertTrue(play_on(room))
+        self.assertEqual(room.gs.phase, AIM)
+
+    def test_absent_players_are_skipped_after_a_day(self):
+        room = make_group("Ann", "Bob", cash=0)
+        play_on(room)
+        slow, = room.waiting()
+        room.update_deadline(1000)
+        room.update_deadline(5000)                                      # does not restart
+        self.assertEqual(room.status(0, 1060)["seconds"], TURN_SECONDS - 60)
+        self.assertFalse(room.expire(999 + TURN_SECONDS))
+        self.assertTrue(room.expire(1000 + TURN_SECONDS))
+        self.assertTrue(play_on(room))
+        self.assertEqual((room.away, room.waiting()), ([slow], [1 - slow]))
+        room.update_deadline(9000)
+        self.assertIsNone(room.deadline)                                # nobody else is here
+        for _ in range(3):                                              # skipped at once now
+            for tank in room.gs.tanks:
+                tank.health = 100
+            room.handle(1 - slow, {"type": "fire", "angle": 90, "power": 1000, "weapon": 0})
+            play_on(room)
+            self.assertEqual(room.gs.phase, AIM)
+            self.assertEqual(room.waiting(), [1 - slow])
+        self.assertTrue(room.back(slow))
+        room.update_deadline(9500)
+        self.assertEqual(room.deadline, 9500 + TURN_SECONDS)
+
+    def test_game_pauses_when_everyone_is_away(self):
+        room = make_group("Ann", "Bob")
+        room.update_deadline(0)
+        room.expire(TURN_SECONDS)
+        self.assertEqual((play_on(room), room.waiting(), sorted(room.away)), ([], [0, 1], [0, 1]))
+        room.update_deadline(TURN_SECONDS)
+        self.assertIsNone(room.deadline)
+
+    def test_quitting(self):
+        room = make_group("Ann", "Bob", "Cy", rounds=3)
+        self.assertFalse(room.remove(1))
+        self.assertEqual((room.waiting(), room.seat("Bob")), ([0, 2], None))
+        self.assertFalse(room.remove(0))
+        room.handle(2, {"type": "ready"})
+        play_on(room)
+        self.assertEqual(room.waiting(), [2])
+        self.assertTrue(room.remove(2))
 
     def test_runs_without_pygame(self):
         code = "import sys; sys.modules['pygame'] = None; import server.app"
@@ -144,7 +252,7 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
         self.client = await self.start()
 
     async def start(self):
-        client = TestClient(TestServer(await make_app(self.database)))
+        client = TestClient(TestServer(await server_app.make_app(self.database)))
         await client.start_server()
         return client
 
@@ -158,12 +266,23 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
             if msg["type"] == kind:
                 return msg
 
-    async def test_game_survives_a_restart(self):
+    async def enter(self, **msg):
+        """A new connection that has created, joined or resumed a game."""
         ws = await self.client.ws_connect("/ws")
-        await ws.send_json({"type": "fire"})
+        await ws.send_json(msg)
+        return ws
+
+    async def create(self, **changes):
+        ws = await self.enter(**dict(NEW, **changes))
+        key = await self.until(ws, "key")
+        await self.until(ws, "lobby")
+        return ws, key["key"], key["code"]
+
+    async def test_game_survives_a_restart(self):
+        ws = await self.enter(type="fire")
         self.assertIn("start or join", (await self.until(ws, "error"))["text"])
-        await ws.send_json(NEW)
-        key = (await self.until(ws, "key"))["key"]
+        ws, key, _ = await self.create()
+        await ws.send_json({"type": "start"})
         self.assertEqual((await self.until(ws, "status"))["phase"], SHOP)
         await ws.send_json({"type": "ready"})
         await self.until(ws, "replay")
@@ -173,32 +292,104 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
         await self.client.close()
 
         self.client = await self.start()
-        ws = await self.client.ws_connect("/ws")
-        await ws.send_json({"type": "resume", "key": key})
+        ws = await self.enter(type="resume", key=key)
         self.assertEqual((await self.until(ws, "game"))["you"], 0)
         self.assertEqual(await self.until(ws, "status"), before)
         await ws.send_json({"type": "fire", "angle": 60, "power": 400, "weapon": 0})
         self.assertTrue((await self.until(ws, "replay"))["frames"])
 
     async def test_round_ended_by_the_duel_limit_can_continue(self):
-        ws = await self.client.ws_connect("/ws")
         with mock.patch("server.rooms.TURNS_WITHOUT_PEOPLE", 0):
-            await ws.send_json(dict(NEW, cash=0))
+            ws, *_ = await self.create(cash=0, rounds=3)
+            await ws.send_json({"type": "start"})
             await self.until(ws, "status")
             await ws.send_json({"type": "gear", "do": "retreat"})
-            self.assertEqual((await self.until(ws, "status"))["phase"], ROUND_END)
+            status = await self.until(ws, "status")
+        self.assertEqual((status["phase"], status["results"]["left"]), (SHOP, 2))
         await ws.send_json({"type": "ready"})
-        self.assertEqual((await self.until(ws, "status"))["phase"], GAME_OVER)
+        self.assertEqual((await self.until(ws, "status"))["phase"], AIM)
 
-    async def test_second_phone_takes_over_and_leaving_early_is_safe(self):
-        first = await self.client.ws_connect("/ws")
-        await first.send_json(dict(NEW, cash=0))
-        key = (await self.until(first, "key"))["key"]
-        second = await self.client.ws_connect("/ws")       # while turns are being sent
-        await second.send_json({"type": "resume", "key": key})
-        status = await self.until(second, "status")
-        self.assertTrue(status["your_turn"])
+    async def test_second_phone_takes_over(self):
+        first, key, _ = await self.create(cash=0)
+        await first.send_json({"type": "start"})
+        second = await self.enter(type="resume", key=key)          # while turns are being sent
+        self.assertTrue((await self.until(second, "status"))["your_turn"])
         await self.until(first, "replaced")
+
+    async def test_friends_play_together(self):
+        ann, ann_key, code = await self.create(cash=0, computers=[])
+        await ann.send_json({"type": "start"})
+        self.assertIn("opponent", (await self.until(ann, "error"))["text"])
+        bob = await self.enter(type="join", code=code.lower(), name="Bob", icon=1)
+        bob_key = (await self.until(bob, "key"))["key"]
+        for ws, you in ((ann, 0), (bob, 1)):
+            lobby = await self.until(ws, "lobby")
+            self.assertEqual((lobby["you"], len(lobby["players"])), (you, 2))
+        for msg in ({"type": "start"}, {"type": "settings"}, {"type": "remove", "player": 0}):
+            await bob.send_json(msg)
+            self.assertIn("only the player", (await self.until(bob, "error"))["text"])
+        await ann.send_json({"type": "start"})
+        people = {0: ann, 1: bob}
+        status = [await self.until(ws, "status") for ws in people.values()]
+        self.assertEqual([s["your_turn"] for s in status].count(True), 1)
+        turn, seen = status[0]["waiting"][0], status[0]["turn"]
+        self.assertEqual(status[0]["seconds"], TURN_SECONDS)
+
+        # The other player is offline for this shot, and sees it afterwards.
+        other = 1 - turn
+        await people[other].close()
+        await people[turn].send_json({"type": "fire", "angle": 90, "power": 0, "weapon": 0})
+        after = await self.until(people[turn], "status")
+        ws = await self.enter(type="resume", key=(ann_key, bob_key)[other], seen=seen)
+        self.assertEqual((await self.until(ws, "game"))["you"], other)
+        self.assertEqual((await ws.receive_json())["n"], seen + 1)
+        self.assertEqual((await self.until(ws, "status"))["turn"], after["turn"])
+
+        await ws.send_json({"type": "mine", "keys": [ann_key, bob_key, "nonsense"]})
+        games = (await self.until(ws, "mine"))["games"]
+        self.assertEqual([g["names"] for g in games], [["Bob"], ["Ann"]])
+        late = await self.enter(type="join", code=code, name="Cy", icon=1)
+        self.assertIn("already started", (await self.until(late, "error"))["text"])
+
+    async def test_the_clock_skips_somebody_who_stays_away(self):
+        with mock.patch("server.app.CLOCK_SECONDS", 0.05), \
+                mock.patch("server.rooms.TURN_SECONDS", 1):
+            await self.client.close()
+            self.client = await self.start()
+            ann, _, code = await self.create(computers=[])
+            bob = await self.enter(type="join", code=code, name="Bob", icon=1)
+            await self.until(bob, "lobby")
+            await ann.send_json({"type": "start"})
+            await self.until(ann, "status")
+            await ann.send_json({"type": "ready"})
+            while (status := await self.until(ann, "status"))["phase"] == SHOP:
+                pass
+            self.assertEqual((status["phase"], status["away"]), (AIM, [1]))
+            self.assertEqual(status["waiting"], [0])
+
+    async def test_removed_from_the_lobby(self):
+        ann, _, code = await self.create()
+        bob = await self.enter(type="join", code=code, name="Bob", icon=1)
+        await self.until(bob, "lobby")
+        await ann.send_json({"type": "remove", "player": 1})
+        await self.until(bob, "gone")
+        await bob.send_json({"type": "start"})                      # has no effect
+        await ann.send_json({"type": "quit"})
+        ws = await self.enter(type="join", code=code, name="Bob", icon=1)
+        self.assertIn("no game", (await self.until(ws, "error"))["text"])
+
+    async def test_guessing_codes_and_making_games_is_limited(self):
+        _, _, code = await self.create()
+        ws = await self.client.ws_connect("/ws")
+        for _ in range(31):
+            await ws.send_json({"type": "join", "code": "AAAAA"})
+            text = (await self.until(ws, "error"))["text"]
+        self.assertIn("too many", text)
+        await ws.send_json({"type": "join", "code": code, "name": "Bob", "icon": 1})
+        self.assertIn("too many", (await self.until(ws, "error"))["text"])
+        for _ in range(30):
+            await ws.send_json(NEW)
+        self.assertIn("too many", (await self.until(ws, "error"))["text"])
 
     async def test_wrong_key_and_nonsense(self):
         ws = await self.client.ws_connect("/ws")
@@ -215,6 +406,25 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.client.get("/assets.json")).status, 200)
         for path in ("/server/app.py", "/%2e%2e%2frooms.sqlite3", "/..%2fREADME.md", "/no.js"):
             self.assertEqual((await self.client.get(path)).status, 404, path)
+
+
+class StoreTests(unittest.TestCase):
+    def test_old_games_and_replays_are_deleted(self):
+        store = Store(":memory:")
+        lobby = store.add(Room.create(NEW, "a", "AAAAA"))
+        game = store.add(Room.create(NEW, "b", "BBBBB"))
+        room = store.load(game)
+        room.start(1)
+        for room.turn in range(1, KEEP_REPLAYS + 6):
+            store.save(game, room, f"{room.turn}")
+        self.assertEqual(store.replays_after(game, 0)[0], "6")
+        now = time.time()
+        store.clean(now)
+        self.assertEqual(store.count(), 2)
+        store.clean(now + KEEP_LOBBY_SECONDS + 60)
+        self.assertEqual((store.load(lobby), store.find("a"), store.count()), (None, None, 1))
+        store.clean(now + KEEP_SECONDS + 60)
+        self.assertEqual((store.count(), store.replays_after(game, 0)), (0, []))
 
 
 if __name__ == "__main__":

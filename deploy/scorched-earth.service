@@ -1,0 +1,29 @@
+[Unit]
+Description=Scorched Earth game server
+After=network.target
+
+[Service]
+User=scorched
+WorkingDirectory=/opt/scorched-earth
+ExecStart=/opt/scorched-earth/.venv/bin/python -m server --port 8080 --database /var/lib/scorched-earth/rooms.sqlite3
+Environment=PYTHONDONTWRITEBYTECODE=1
+StateDirectory=scorched-earth
+StateDirectoryMode=0700
+Restart=on-failure
+RestartSec=3
+MemoryMax=600M
+
+# The game can only talk to programs on this machine (the tunnel), so it cannot
+# reach the home network or the internet, and it can only write its own data.
+IPAddressDeny=any
+IPAddressAllow=localhost
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+NoNewPrivileges=true
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=multi-user.target
