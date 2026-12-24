@@ -266,7 +266,7 @@ function info() {
 }
 
 function controls() {
-  for (const b of document.querySelectorAll("#controls button")) b.disabled = (!aim || fired) && b.id !== "menu";
+  for (const b of document.querySelectorAll(".side button")) b.disabled = (!aim || fired) && b.id !== "menu";
   $("skip").hidden = !replay || speed > 1;
   const a = aim || { angle: null, power: null, weapon: null };
   $("angle").textContent = a.angle == null ? "" : a.angle === 90 ? "90°" :
