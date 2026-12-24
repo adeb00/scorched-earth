@@ -35,15 +35,15 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 #tanks button { padding: 0 6px; }
 .choices { display: grid; gap: 8px; } .choices button { font-weight: 700; } .invited #to-join { order: -1; }
 #join { width: min(420px, 100%); margin: 0 auto; padding: 8px var(--r) 0 var(--l); }
-.row { display: flex; gap: 6px; } #code { text-transform: uppercase; letter-spacing: .1em; min-height: 52px; font-size: 22px; }
+.row { display: flex; gap: 6px; } #code { text-transform: uppercase; letter-spacing: .1em; height: 44px; font-size: 20px; }
 #code::placeholder { text-transform: none; letter-spacing: 0; }
-#lobby-code { color: var(--mark); letter-spacing: .1em; user-select: text; -webkit-user-select: text; }
+#lobby-me { flex: 1; min-width: 0; display: flex; align-items: center; gap: 4px; } #lobby-me canvas { flex: none; }
+#lobby-me span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #mine button { width: 100%; display: flex; align-items: center; gap: 8px; text-align: left; margin-bottom: 6px; }
 #mine span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #mine b { color: var(--mark); font-weight: 600; white-space: nowrap; } #mine small { color: var(--soft); white-space: nowrap; font-size: 14px; }
 #players { list-style: none; padding: 0; } #players li { display: flex; align-items: center; gap: 8px; min-height: 44px;
   border-bottom: 1px solid var(--line); } #players small { color: var(--soft); font-size: 14px; } #players button { margin-left: auto; }
-#lobby-leave { margin-top: 10px; }
 #computers > div { display: flex; gap: 6px; margin-bottom: 6px; }
 
 /* Thumbs rest at the lower corners: aim on the left, power and Fire on the right. */
