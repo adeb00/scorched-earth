@@ -133,6 +133,14 @@ class Terrain:
 
         disp(0, w - 1, rough)
 
+        if cfg.is_on("RANDOM_LAND"):
+            # Scale the land to fit, instead of cutting tall peaks off flat at the
+            # top.  Each round picks its own height, from low hills to mountains.
+            peak, valley = rng.uniform(0.25, 0.6) * h, 0.9 * h
+            lo, hi = min(heights), max(heights)
+            stretch = (valley - peak) / max(hi - lo, 1.0)
+            return [peak + (y - lo) * stretch for y in heights]
+
         top_margin = h * 0.05                       # peaks may climb near the top
         floor = h - 2
         peak_cap = h * 0.28                         # FLATLAND clamps peaks
