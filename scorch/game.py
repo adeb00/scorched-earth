@@ -92,6 +92,8 @@ CHUTE_DESCENT_PX_PER_FRAME = 2  # visual parachute-descent replay speed (slow dr
 TRIPLE_FAN_DEG = 5         # half-fan applied to the outer two barrels (RECONSTRUCTED)
 
 
+ROLL_TICKS = 10           # flight steps per pixel: about 190 pixels a second
+TUNNEL_TICKS = 24         # about 80 pixels a second
 BEAM_FRAMES = 30          # half a second; the binary's flash is easy to miss
 
 
@@ -1207,12 +1209,16 @@ class GameState:
             if not proj.active:
                 continue
             st = proj.state
+            if st.get("rolling") or st.get("tunneling"):
+                # One pixel per flight step would be over before anyone sees it.
+                st["ticks"] = st.get("ticks", 0) + 1
+                if st["ticks"] % (ROLL_TICKS if st.get("rolling") else TUNNEL_TICKS):
+                    continue
             if st.get("rolling"):
                 wb.step_roller(self, proj)
                 continue
             if st.get("tunneling"):
-                (wb.step_sandhog if proj.weapon.behavior == "sandhog"
-                 else wb.step_digger)(self, proj)
+                wb.step_tunnel(self, proj)
                 continue
 
             prev_vy = proj.vy
@@ -1509,11 +1515,8 @@ class GameState:
                 if beh == "roller":
                     wb.start_roller(self, proj, x, y)
                     return
-                if beh == "digger":
-                    wb.start_digger(self, proj, x, y)
-                    return
-                if beh == "sandhog":
-                    wb.start_sandhog(self, proj, x, y)
+                if beh in ("digger", "sandhog"):
+                    wb.start_tunnels(self, proj, x, y)
                     return
             if beh == "tracer":
                 proj.active = False
@@ -2062,11 +2065,8 @@ class GameState:
     DIGGER_CYCLE_FRAMES = 200          # 0xc8 (FUN_352c_00c9.c:119)
 
     def start_digger_cycle(self):
-        """Arm/refresh the 200-frame digger trail glow cycle.  Called from
-        weapon_behaviors._stamp_digger_trail on each bore step, so the cycle
-        runs for 200 frames past the LAST carve (the binary runs the loop after
-        the bore completes; refreshing here keeps the glow alive while a long
-        tunnel is still being dug)."""
+        """Arm the 200-frame digger trail glow cycle.  Nothing calls this any more:
+        the glow was a guess, and it held up the next turn for three seconds."""
         self._digger_cycle = self.DIGGER_CYCLE_FRAMES
 
     def _tick_digger_band(self, steps=1):

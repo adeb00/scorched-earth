@@ -11,7 +11,6 @@ import math
 from . import constants as C
 from . import damage
 from . import napalm
-from . import palette as _pal
 from .objects import Projectile
 from .sound import sfx
 
@@ -443,8 +442,8 @@ def step_roller(state, proj):
     return True
 
 
-ROLLER_BUMP_H = 6         # RECONSTRUCTED: the ground is jagged, so a roller gets over
-ROLLER_BUMP_W = 12        # bumps up to this high that are no wider than this
+ROLLER_BUMP_H = 10        # RECONSTRUCTED: the ground is jagged, so a roller gets over
+ROLLER_BUMP_W = 30        # bumps up to this high that are no wider than this
 
 
 def _over_bump(t, x, d):
@@ -467,127 +466,78 @@ def _resolve_roller(state, proj):
     return False
 
 
-def start_digger(state, proj, x, y):
-    proj.state["tunneling"] = True
-    proj.state["depth"] = 0
-    proj.state["max_depth"] = abs(proj.weapon.blast)   # tier depth (10/20/35)
-    # Bore half-width.  RECONSTRUCTED: the real bore geometry lives in the
-    # un-decompiled 0x99c stepper (BLOCKED -- see _stamp_digger_trail), so the
-    # width is not byte-sourced.  The prior FIXED 7px channel (half=3) removed too
-    # little dirt (user-reported); scale the width with the tier's effective radius
-    # (abs(blast), the digger's only byte-known size) so Baby < Digger < Heavy and
-    # the tunnel is tier-appropriate instead of a uniform thin slot.
-    r = abs(proj.weapon.blast)
-    proj.state["bore_half"] = max(5, r // 2)           # Baby 5 / Digger 10 / Heavy 17
-    proj.px, proj.py = float(x), float(y)
-    proj.vx = proj.vy = 0.0
+# Tunnels: RECONSTRUCTED.  The bodies of the original tunnelling code were never
+# recovered.  According to the manual, Diggers tunnel to remove dirt and do not harm
+# tanks.  Sandhogs do much the same, but have several tunnelling warheads, each with a
+# small charge that can destroy a tank from beneath: weapon.warheads of them (1, 2 or 4)
+# hunt the nearest tank, the others spread out.
+#                    tunnels, length and half the width in pixels
+TUNNELS = {"Baby Digger": (3, 50, 3), "Digger": (5, 80, 4), "Heavy Digger": (8, 120, 5),
+           "Baby Sandhog": (3, 60, 3), "Sandhog": (5, 90, 3), "Heavy Sandhog": (8, 130, 3)}
+SANDHOG_RANGE = 150                          # how far away it notices a tank
+SANDHOG_TURN = math.radians(7)               # sharpest turn per pixel
 
 
-def _stamp_digger_trail(state, x, y, half):
-    """Carve the bore span and stamp a glowing trail band the digger cycles.
-
-    The real digger path is the dispatch at FUN_2a4a_1349.c:200-219 (which arms
-    the data-bound stepper at code offset 0x99c, set into the projectile's +0x4c)
-    plus the span-clear support FUN_262c_0078.c (string s_Teleport_Shield; clears
-    the bored column via FUN_262c_0104).  The bore depth = abs(blast) = 10/20/35
-    is byte-correct.
-
-    CITATION FIX + the 0xAF band is now RECONSTRUCTED, not sourced.  The prior
-    code cited FUN_352c_00c9.c:103-128 for the 0xAF..0xB8 glow.  That function
-    is a WINNER/fanfare render routine: 0 callers (_callgraph.tsv), it takes a
-    TANK-RECORD pointer, programs a full DAC palette (FUN_352c_00c9.c:21-33),
-    sprays a 200-frame rising-siren particle column (:119-136) and reaps pixels
-    > 0xa9 (:143-152).  It is the ONLY corpus site that writes `iVar2 + 0xaf`
-    (:107,111) or arms the (*ef00/ef04)(0xaf,10) cycle (:118,128) -- so the
-    0xAF..0xB8 trail band CANNOT be confirmed from the real digger path.  The
-    actual 0x99c stepper body is BLOCKED (un-decompiled; manifest has no
-    FUN_..._099c), and neither FUN_2a4a_1349 nor FUN_262c_0078 writes a glow
-    band.  The 0xAF glow + 200-frame cycle below is therefore a RECONSTRUCTED
-    trail effect (a plausible match to the fanfare's palette idiom), NOT a
-    byte-sourced digger property.  We clear the bore to sky, edge the channel
-    walls with the reconstructed 0xAF glow, then arm the trail cycle."""
-    t = state.terrain
-    lo = _pal.DIGGER_BAND_LO
-    span = _pal.DIGGER_BAND_HI - lo                # 0xAF..0xB8 -> 9 offsets max
-    for dx in range(-half, half + 1):
-        t.write(x + dx, y, C.COL_SKY)              # bore the channel to sky
-    # edge glow: stamp the trail band on the rim cells just outside the bore and
-    # one row below, where the binary's >0x69 test catches wall/debris pixels.
-    for k, dx in enumerate(range(half, half + 3)):
-        gi = min(_pal.DIGGER_BAND_HI, lo + k)
-        if t.is_solid(x + dx, y):
-            t.write(x + dx, y, gi)
-        if t.is_solid(x - dx, y):
-            t.write(x - dx, y, gi)
-    for k, dx in enumerate(range(0, min(half + 1, span + 1))):
-        gi = min(_pal.DIGGER_BAND_HI, lo + k)
-        if t.is_solid(x + dx, y + 1):
-            t.write(x + dx, y + 1, gi)
-        if t.is_solid(x - dx, y + 1):
-            t.write(x - dx, y + 1, gi)
-    if hasattr(state, "start_digger_cycle"):
-        state.start_digger_cycle()
+def start_tunnels(state, proj, x, y):
+    """Split into tunnels that fan out from the impact."""
+    proj.active = False
+    total, length, half = TUNNELS[proj.weapon.name]
+    hunters, target = 0, None
+    if proj.weapon.behavior == "sandhog":
+        target = _nearest_enemy(state, proj.owner, x)
+        if target is not None and math.hypot(target.x - x, target.y - y) <= SANDHOG_RANGE:
+            hunters = proj.weapon.warheads
+    # Fan from 75 degrees left of straight down to 75 degrees right.
+    fan = [math.radians(15 + 150 * i / (total - 1)) for i in range(total)]
+    if hunters:                              # those that point its way do the hunting
+        way = math.atan2(target.y + 4 - y, target.x - x)
+        fan.sort(key=lambda a: abs(a - way))
+    # The surface as it is now: later the tunnels themselves open up the ground.
+    surface = [state.terrain.column_top(c) for c in range(state.terrain.w)]
+    for i, heading in enumerate(fan):
+        head = Projectile(proj.owner, proj.weapon, float(x), float(y), 0.0, 0.0)
+        head.state.update(tunneling=True, heading=heading, left=length, half=half,
+                          surface=surface, target=target if i < hunters else None)
+        head.sx, head.sy = int(x), int(y)
+        state.projectiles.append(head)
 
 
-def step_digger(state, proj):
-    t = state.terrain
-    x, y = int(proj.px), int(proj.py)
-    # clear a span at this depth + stamp/arm the 0xAF trail glow cycle.  The bore
-    # half-width is tier-scaled (start_digger; was a fixed 3 that removed too little).
-    _stamp_digger_trail(state, x, y, proj.state.get("bore_half", 3))
-    proj.state["depth"] += 1
-    proj.py += 1
+def step_tunnel(state, proj):
+    """Dig one pixel further.  A Sandhog's charge goes off under the tank or at the end."""
+    t, st = state.terrain, proj.state
+    st["left"] -= 1
+    target = st["target"]
+    if target is not None and target.alive:
+        gx, gy = target.x - proj.px, target.y + 2 - proj.py
+        if math.hypot(gx, gy) < 3:
+            return _end_tunnel(state, proj)
+        turn = math.atan2(gy, gx) - st["heading"]
+        turn = math.atan2(math.sin(turn), math.cos(turn))
+        st["heading"] += max(-SANDHOG_TURN, min(SANDHOG_TURN, turn))
+    else:
+        st["heading"] += math.radians(state.rng.pick(17) - 8)
+    if proj.py < st["surface"][int(proj.px)] - 1:
+        st["heading"] = math.pi / 2          # out in the open: back into the ground
+    proj.px += math.cos(st["heading"])
+    proj.py += math.sin(st["heading"])
+    if proj.py > t.h - 6:                    # along the bottom of the map
+        proj.py = float(t.h - 6)
+        st["heading"] = 0.0 if math.cos(st["heading"]) >= 0 else math.pi
     proj.sx, proj.sy = int(proj.px), int(proj.py)
-    if proj.state["depth"] >= proj.state["max_depth"] or proj.py >= t.h - 2:
-        proj.active = False                     # fizzles, no damage
-        return False
+    if st["left"] <= 0 or not 2 < proj.px < t.w - 3:
+        return _end_tunnel(state, proj)
+    t.carve_circle(proj.sx, proj.sy, st["half"])
     return True
 
 
-def start_sandhog(state, proj, x, y):
-    proj.state["tunneling"] = True
-    proj.state["depth"] = 0
-    proj.state["start_y"] = y
-    proj.state["warheads"] = proj.weapon.warheads
-    # The binary takes the first living enemy in tank order that is within a range that
-    # was never recovered (FUN_2e50_0001.c:14-28).  Without that range it would chase a
-    # tank across the map, so this takes the nearest one.  None left -> straight down.
-    target = _nearest_enemy(state, proj.owner, x)
-    proj.state["target_x"] = target.x if target else x
-    proj.px, proj.py = float(x), float(y)
-    proj.vx = proj.vy = 0.0
-
-
-def step_sandhog(state, proj):
-    t = state.terrain
-    x, y = int(proj.px), int(proj.py)
-    _stamp_digger_trail(state, x, y, 2)         # bore + 0xAF trail glow cycle
-    tgt = proj.state["target_x"]
-    proj.px += 1 if tgt > x else (-1 if tgt < x else 0)
-    proj.py += 1
-    proj.state["depth"] += 1
-    proj.sx, proj.sy = int(proj.px), int(proj.py)
-    # under a tank? fire the under-tank charge (FUN_35d5_0009): linear in
-    # remaining depth, dmg = (tunnel_depth - tank_depth)*100/tunnel_depth,
-    # through the standard applier (shield gate applies).  No floor.
-    for tk in state.tanks:
-        if tk.alive and abs(tk.x - int(proj.px)) <= tk.half_width and proj.py >= tk.y:
-            depth = max(1, proj.state["depth"])
-            tank_depth = max(0, tk.y - proj.state["start_y"])
-            if tank_depth < depth:
-                # latch the sandhog as the current weapon so a lethal under-tank
-                # charge sizes its death blast by the sandhog's radius
-                state.current_weapon = proj.weapon
-                dmg = round((depth - tank_depth) * C.FALLOFF_NUM / depth)
-                damage.apply_tank_damage(state, tk, dmg)
-            proj.state["warheads"] -= 1
-            if proj.state["warheads"] <= 0:
-                proj.active = False
-                return False
-    if proj.py >= t.h - 2 or proj.state["depth"] > 200:
-        proj.active = False
-        return False
-    return True
+def _end_tunnel(state, proj):
+    proj.active = False
+    if proj.weapon.behavior == "sandhog":
+        state.current_weapon = proj.weapon   # sizes the blast of a tank it destroys
+        r = eff_radius(state, proj.weapon)
+        sfx.play("explosion", size=r, enabled=state.cfg.is_on("SOUND"))
+        damage.explode(state, int(proj.px), int(proj.py), r)
+    return False
 
 
 # The binary bleeds 0x28 = 40 per pixel (FUN_3319_01fe:96), which stops the beam after

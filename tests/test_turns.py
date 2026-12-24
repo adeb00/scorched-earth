@@ -177,6 +177,15 @@ class TurnTests(unittest.TestCase):
             blasts = [e["x"] for f in replay["frames"] for e in f.get("explosions", [])]
             self.assertTrue(blasts and all(abs(x - 600) < 25 for x in blasts), blasts)
 
+    def test_rolling_and_tunnelling_are_slow_enough_to_see(self):
+        for name, ground, least in (("Heavy Roller", lambda x: 300, 20), ("Heavy Digger", lambda x: 300, 40)):
+            *_, replay = self.fire(name, 45, 380, ground)
+            path = [f["shots"][0][:2] for f in replay["frames"] if f.get("shots")]
+            under = [p for p in path if p[1] >= 299]          # on or in the ground
+            self.assertGreater(len(under), least, name)
+            for (x0, y0), (x1, y1) in zip(under, under[1:]):
+                self.assertLessEqual(max(abs(x1 - x0), abs(y1 - y0)), 5)
+
     def test_riot_charge_digs_out_your_own_tank(self):
         def bury(gs):
             gs.terrain.grid[170:231, 240:300] = 0x60
@@ -194,10 +203,30 @@ class TurnTests(unittest.TestCase):
             self.assertEqual(other.health < 100, hit)
             self.assertGreaterEqual(sum(bool(f.get("beams")) for f in replay["frames"]), 25)
 
-    def test_sandhog_goes_for_the_nearest_tank(self):
-        for others in ((900, 600), (600, 900)):
-            gs, me, rest, _ = self.fire("Baby Sandhog", 45, 425, others=others)
-            self.assertEqual({t.x: t.alive for t in rest}, {600: False, 900: True})
+    def test_sandhog_tunnels_in_several_directions_and_explodes(self):
+        for name, tunnels in (("Baby Sandhog", 3), ("Sandhog", 5), ("Heavy Sandhog", 8)):
+            for others in ((900, 560), (560, 900)):
+                gs, me, rest, replay = self.fire(name, 45, 400, others=others)
+                harmed = {t.x for t in rest if t.health < 100}
+                self.assertEqual(harmed, {560}, name)               # the nearest one
+                digging = max(len(f.get("shots", [])) for f in replay["frames"])
+                self.assertEqual(digging, tunnels)
+                blasts = {(e["x"], e["y"]) for f in replay["frames"] for e in f.get("explosions", [])}
+                self.assertGreaterEqual(len(blasts), tunnels - 2)
+            gs, me, rest, _ = self.fire(name, 45, 400, others=(900,))      # nobody near
+            self.assertEqual([t.health for t in gs.tanks], [100, 100])
+
+    def test_diggers_only_remove_dirt(self):
+        dug = []
+        for name, tunnels in (("Baby Digger", 3), ("Digger", 5), ("Heavy Digger", 8)):
+            before = []
+            gs, me, rest, replay = self.fire(name, 45, 400, others=(900,),
+                                             setup=lambda gs: before.append((gs.terrain.grid >= 0x50).sum()))
+            dug.append(before[0] - (gs.terrain.grid >= 0x50).sum())
+            self.assertEqual(max(len(f.get("shots", [])) for f in replay["frames"]), tunnels)
+            self.assertFalse(any(f.get("explosions") for f in replay["frames"]))
+            self.assertEqual([t.health for t in gs.tanks], [100, 100])
+        self.assertTrue(500 < dug[0] < dug[1] < dug[2], dug)
 
     def test_napalm_flows_downhill_and_burns(self):
         gs = make_game(5, humans=2, ais=0, SKY="PLAIN")

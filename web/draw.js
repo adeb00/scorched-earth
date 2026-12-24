@@ -9,6 +9,7 @@ const SKIES = {                      // [top, bottom]; the server adds SHADED
   BLACK: [[0, 0, 0], [0, 0, 0]],
 };
 const TANK_SIZE = 1.6;               // tanks are drawn as wide as the area that can be hit
+const DARK = "#1a1050";               // marks on a yellow sky
 const TRAIL = 14;                    // frames that a shot's trail stays visible
 const css = ([r, g, b], a = 1) => `rgba(${r | 0},${g | 0},${b | 0},${a})`;
 const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
@@ -169,8 +170,9 @@ export class Field {
     for (const e of pic.throe_fx) this.throe(e);
     if (aim) this.guide(aim);
     if (target) {
-      this.ring(target[0], target[1], 9, "#ffd84a");
-      this.dot(target[0] - 1, target[1] - 1, "#ffd84a", 2);
+      if (this.yellowSky()) this.ring(target[0], target[1], 10, DARK);
+      this.ring(target[0], target[1], 9, this.yellowSky() ? "#fff" : "#ffd84a");
+      this.dot(target[0] - 1, target[1] - 1, this.yellowSky() ? DARK : "#ffd84a", 2);
     }
     if (pic.speech) this.label(pic.speech.text, pic.tanks[pic.speech.tank], 46, "#fff");
   }
@@ -257,7 +259,7 @@ export class Field {
     ctx.fillRect(x - 11, y - 27, (22 * Math.max(0, Math.min(100, t.health))) / 100, 3);
     this.label(player.name, t, 30, colour);
     if (this.pic.shooter === i && (this.pic.phase === "aim" || this.pic.phase === "turn_start")) {
-      ctx.fillStyle = "#ffd84a";
+      ctx.fillStyle = this.yellowSky() ? DARK : "#ffd84a";
       const top = y - 32 - 11 / this.scale;
       ctx.beginPath();
       ctx.moveTo(x, top);
@@ -267,15 +269,38 @@ export class Field {
     }
   }
 
+  // Yellow and white marks do not show on the sunset, which is bright yellow at the top.
+  yellowSky() {
+    return this.pic.sky === "SUNSET";
+  }
+
   shots() {
     this.trail.forEach((shots, age) => {
-      for (const [x, y] of shots) this.dot(x, y, `rgba(255,255,255,${(0.5 * age) / TRAIL})`, 1.2);
+      for (const [x, y] of shots) this.dot(x, y, `rgba(${this.yellowSky() ? "26,16,80" : "255,255,255"},${(0.5 * age) / TRAIL})`, 1.2);
     });
-    for (const [x, y] of this.pic.shots) {
-      this.dot(x - 1.5, y - 0.5, "#fff", 0);
+    for (const [x, y, item] of this.pic.shots) {
+      if (this.art.items[item].category === "roller") {
+        this.ball(x, y, { "Baby Roller": 3, Roller: 4 }[this.art.items[item].name] || 5.5);
+        continue;
+      }
+      this.dot(x - 1.5, y - 0.5, this.yellowSky() ? DARK : "#fff", 0);
       this.ctx.fillRect(x - 2, y - 0.5, 5, 2);
       this.ctx.fillRect(x - 0.5, y - 2, 2, 5);
     }
+  }
+
+  // A roller: a ball that turns as it moves along the ground at y.
+  ball(x, y, r) {
+    const { ctx } = this;
+    this.disc(x, y - r + 1, r, "#e8e8e8");
+    ctx.strokeStyle = "#333";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(x, y - r + 1, r, 0, 7);
+    const turn = x / r, dx = Math.cos(turn) * r, dy = Math.sin(turn) * r;
+    ctx.moveTo(x - dx, y - r + 1 - dy);
+    ctx.lineTo(x + dx, y - r + 1 + dy);
+    ctx.stroke();
   }
 
   // Burning liquid: a flat list x, y, x, y, ...  Every flame flickers on its own.
@@ -350,9 +375,11 @@ export class Field {
     const t = this.pic.tanks[this.you];
     const a = (angle * Math.PI) / 180, length = 20 + power / 4;
     const { ctx } = this;
+    const points = [[t.x + 16 * Math.cos(a), t.y - 4 - 16 * Math.sin(a)],
+                    [t.x + length * Math.cos(a), t.y - 4 - length * Math.sin(a)]];
     ctx.setLineDash([4, 4]);
-    this.line([[t.x + 16 * Math.cos(a), t.y - 4 - 16 * Math.sin(a)],
-               [t.x + length * Math.cos(a), t.y - 4 - length * Math.sin(a)]], "#ffd84a", 1.2);
+    if (this.yellowSky()) this.line(points, DARK, 3.4);      // an edge, to show on the ground too
+    this.line(points, this.yellowSky() ? "#fff" : "#ffd84a", 1.2);
     ctx.setLineDash([]);
   }
 }

@@ -13,7 +13,7 @@ ABOUT = {
     "multi": "Splits into several warheads.", "special": "Scatters wild explosions.",
     "fire": "Burning liquid that flows downhill.", "tracer": "Harmless. Shows where a shot lands.",
     "roller": "Rolls downhill until it hits something.", "riot": "Clears dirt. Harmless to tanks.",
-    "digger": "Tunnels through dirt.", "sandhog": "Tunnels, then explodes underground.",
+    "digger": "Digs several tunnels to remove dirt. Harmless to tanks.", "sandhog": "Splits into tunnels that hunt nearby tanks and explode underground.",
     "dirt": "Drops dirt to bury tanks or build cover.", "energy": "Hits at once. Ignores wind.",
     "shield": "Soaks up damage. The best one you own is raised for you.",
     "LeapFrog": "Bounces on and explodes three times.",
