@@ -90,7 +90,7 @@ does the same.
 ## Playing in a phone browser
 
 Play with friends and the computer in a browser, on a phone held sideways. One person
-makes a game, chooses how many people will play, and shares its link or code; the others
+makes a game, chooses the opponents (human or computer), and shares its link or code; the others
 join from their own phones. The game can start once everyone has joined.
 
 ```

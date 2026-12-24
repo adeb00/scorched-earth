@@ -581,7 +581,8 @@ function ranks({ rows, left, over, quote }) {
 }
 
 // --------------------------------------------------------------------- setup
-const choices = { name: "", icon: 3, rounds: 3, cash: 50000, people: 2, computers: [2, 6],
+const HUMAN = 0;                          // other opponents are computer types
+const choices = { name: "", icon: 3, rounds: 3, cash: 50000, opponents: [HUMAN, 2, 6],
                   ...JSON.parse(localStorage.getItem("setup") || "{}") };
 
 const save = () => localStorage.setItem("setup", JSON.stringify(choices));
@@ -654,8 +655,7 @@ $("name").oninput = () => {
   choices.name = $("name").value;
   save();
 };
-$("create").onclick = () => connect({ type: "create", ...choices,
-  computers: choices.computers.slice(0, art.maxTanks - choices.people) });
+$("create").onclick = () => connect({ type: "create", ...choices });
 function join(code) {
   const known = mine.find((g) => g.code === code);
   if (known) return resume(known.key);
@@ -678,56 +678,63 @@ $("join").onsubmit = (event) => {
 
 // --------------------------------------------------------------------- lobby
 function showLobby() {
-  const { players, you, rounds, cash, computers, people } = lobby;
+  const { players, you, rounds, cash, opponents } = lobby;
+  const people = opponents.filter((kind) => kind === HUMAN).length + 1;
   const host = you === 0, missing = people - players.length;
   const change = (what) => {
-    Object.assign(choices, { rounds, cash, people, computers: [...computers] }, what);
+    Object.assign(choices, { rounds, cash, opponents }, what);
     save();
-    if (!send({ type: "settings", rounds: choices.rounds, cash: choices.cash, people: choices.people,
-                computers: choices.computers })) return;
+    if (!send({ type: "settings", rounds: choices.rounds, cash: choices.cash, opponents: choices.opponents })) return;
     lobby = { ...lobby, ...what };          // at once, so a quick second tap builds on this one
     showLobby();
   };
   $("lobby-me").replaceChildren(tankPicture(players[you].icon, art.colours[you]), make("span", { textContent: players[you].name }));
-  $("others").hidden = players.length < 2;
   $("start").hidden = !host;
-  $("start").disabled = missing > 0 || people + computers.length < 2;
+  $("start").disabled = missing > 0 || !opponents.length;
   $("lobby-note").textContent = missing > 0
     ? `${players.length} of ${people} people are here. ${host ? "Tap Invite to send friends the link. You can close this page and start later." : "The game starts after everyone has joined."}`
     : !host ? `Waiting for ${players[0].name} to start the game.`
-    : people + computers.length < 2 ? "Add a computer opponent, or choose more people."
+    : !opponents.length ? "Add an opponent first."
     : people > 1 ? "Everyone is here. Tap Start game." : "Playing on your own against the computer. Tap Start game.";
-  $("players").replaceChildren(...players.map((p, i) => (i === you ? "" : make("li", {}, tankPicture(p.icon, art.colours[i]),
-    make("strong", { textContent: p.name }), make("small", { textContent: i === 0 ? "made this game" : "" }),
-    host && i ? make("button", { textContent: "✕", ariaLabel: `Remove ${p.name}`, onclick: () => send({ type: "remove", player: i }) }) : null))).filter(Boolean));
-  picks("people", Array.from({ length: art.maxTanks }, (_, i) => i + 1), people, String,
-    host && ((value) => change({ people: value })), (value) => value >= players.length && value + computers.length <= art.maxTanks);
   picks("rounds", art.rounds, rounds, String, host && ((value) => change({ rounds: value })));
   picks("cash", art.cash, cash, money, host && ((value) => change({ cash: value })));
-  $("computers").replaceChildren(...computers.map((kind, i) => make("div", {},
-    make("select", { ariaLabel: `Opponent ${i + 1}`, disabled: !host,
-      onchange: (e) => change({ computers: computers.with(i, Number(e.target.value)) }) },
-      ...art.computers.map((name, k) => make("option", { value: k + 1, textContent: name, selected: k + 1 === kind }))),
-    host ? make("button", { textContent: "✕", ariaLabel: "Remove opponent",
-      onclick: () => change({ computers: computers.toSpliced(i, 1) }) }) : null)),
-    ...(host || computers.length ? [] : [make("p", { className: "note", textContent: "None" })]));
+  // Friends who have joined take the human places from the top.
+  const joined = players.map((p, i) => ({ ...p, i })).filter((p) => p.i !== you);
+  $("opponents").replaceChildren(...opponents.map((kind, row) => {
+    const friend = kind === HUMAN && joined.shift();
+    return make("div", {}, friend
+      ? make("div", { className: "joined" }, tankPicture(friend.icon, art.colours[friend.i]), make("strong", { textContent: friend.name }),
+        make("small", { textContent: friend.i ? "joined" : "made this game" }))
+      : make("select", { ariaLabel: `Opponent ${row + 1}`, disabled: !host,
+        onchange: (e) => change({ opponents: opponents.with(row, Number(e.target.value)) }) },
+        ...["Human", ...art.computers].map((name, k) => make("option", { value: k, textContent: name, selected: k === kind }))),
+      host ? make("button", { textContent: "✕", ariaLabel: friend ? `Remove ${friend.name}` : "Remove opponent",
+        onclick: () => (friend ? send({ type: "remove", player: friend.i }) : change({ opponents: opponents.toSpliced(row, 1) })) }) : null);
+  }));
   $("add").hidden = !host;
-  $("add").disabled = computers.length + people >= art.maxTanks;
-  $("add").onclick = () => change({ computers: [...computers, computers.at(-1) || 2] });
+  $("add").disabled = opponents.length + 1 >= art.maxTanks;
+  $("add").onclick = () => change({ opponents: [...opponents, opponents.at(-1) ?? HUMAN] });
   show("lobby");
 }
-$("invite").onclick = () => linkSheet("Invite friends",
-  `Send this link, or let them type the code ${lobby.code}.`, lobby.code);
+$("invite").onclick = () => {
+  current.shared = true;
+  remember();
+  linkSheet("Invite friends", `Send this link, or let them type the code ${lobby.code}.`, lobby.code);
+};
 $("start").onclick = () => send({ type: "start" });
-$("lobby-back").onclick = leave;
-$("lobby-leave").onclick = () => sheet("Leave this game?", () => [
-  make("p", { textContent: !lobby || lobby.you ? "You give up your place."
-    : lobby.players.length < 2 ? "Nobody else has joined, so this deletes the game."
-    : `You give up your place, and ${lobby.players[1].name} can start the game instead.` }),
-  make("p", { textContent: "To come back later, use Back instead: that keeps your place." }),
-  make("button", { textContent: "Leave", className: "go", onclick: quit }),
-  make("button", { textContent: "Stay", onclick: () => $("sheet").close() }),
-]);
+// Only started games are kept, so Back gives this one up.  Ask first when friends would notice.
+$("lobby-back").onclick = () => {
+  const { players, you } = lobby;
+  if (players.length < 2 && !current.shared) return quit();
+  sheet("Go back?", () => [
+    make("p", { textContent: you ? "You give up your place in this game."
+      : players.length > 1 ? `You give up your place, and ${players[1].name} can start the game instead.`
+      : "This game is deleted, and the invitation you sent stops working." }),
+    make("p", { textContent: "To wait for the others, stay here or just close the page." }),
+    make("button", { textContent: "Go back", className: "go", onclick: quit }),
+    make("button", { textContent: "Stay", onclick: () => $("sheet").close() }),
+  ]);
+};
 
 // --------------------------------------------------------------------- start
 addEventListener("resize", () => field.fit());

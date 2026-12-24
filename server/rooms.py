@@ -18,6 +18,7 @@ ROUND_CHOICES = (1, 3, 5, 10, 20)
 CASH_CHOICES = (0, 10000, 50000, 200000)
 COMPUTER_TYPES = ("Moron", "Shooter", "Poolshark", "Tosser", "Chooser", "Spoiler",
                   "Cyborg", "Unknown")          # list position + 1 = engine class
+HUMAN = 0                                       # an opponent who still has to join
 HEAT = weapons.by_name("Heat Guidance").idx
 MAX_MOVE_STEPS = 20
 # Computer tanks can duel for hundreds of turns.  Once every person is out, they get
@@ -80,25 +81,33 @@ class Room:
 
     # ----------------------------------------------------------------- lobby
     def configure(self, msg):
-        computers = msg.get("computers")
-        if (not isinstance(computers, list)
-                or not all(type(c) is int and 1 <= c <= len(COMPUTER_TYPES)
-                           for c in computers)):
-            raise TurnError("choose computer opponents from the list")
-        people = _whole({"people": self.people, **msg}, "people", 1, MAX_TANKS)
-        if people < len(self.seats):
-            raise TurnError(f"{len(self.seats)} people have already joined")
-        if len(computers) + people > MAX_TANKS:
+        opponents = msg.get("opponents")
+        if (not isinstance(opponents, list)
+                or not all(type(kind) is int and HUMAN <= kind <= len(COMPUTER_TYPES)
+                           for kind in opponents)):
+            raise TurnError("choose the opponents from the list")
+        if len(opponents) >= MAX_TANKS:
             raise TurnError(f"a game has room for {MAX_TANKS} tanks")
+        if opponents.count(HUMAN) + 1 < len(self.seats):
+            raise TurnError(f"{len(self.seats)} people have already joined")
         if msg.get("rounds") not in ROUND_CHOICES or msg.get("cash") not in CASH_CHOICES:
             raise TurnError("choose the rounds and starting cash from the list")
         self.settings = {"rounds": int(msg["rounds"]), "cash": int(msg["cash"]),
-                         "computers": computers, "people": people}
+                         "opponents": opponents}
+
+    @property
+    def opponents(self):
+        """Everyone but the player who made the game: HUMAN or a computer type each."""
+        if "opponents" in self.settings:
+            return self.settings["opponents"]
+        # A lobby saved before there was one list.
+        people = self.settings.get("people", max(2, len(self.seats)))
+        return [HUMAN] * (people - 1) + self.settings["computers"]
 
     @property
     def people(self):
-        """How many people play.  Lobbies saved before this setting existed get two."""
-        return self.settings.get("people", max(2, len(self.seats)))
+        """How many people play, whether or not they have joined yet."""
+        return self.opponents.count(HUMAN) + 1
 
     def join(self, msg, key):
         if self.gs:
@@ -134,8 +143,8 @@ class Room:
     def start(self, seed):
         if self.gs:
             raise TurnError("the game has already started")
-        computers = self.settings["computers"]
-        if self.people + len(computers) < 2:
+        computers = [kind for kind in self.opponents if kind != HUMAN]
+        if not self.opponents:
             raise TurnError("you need at least one opponent")
         if missing := self.people - len(self.seats):
             raise TurnError(f"{missing} more {'person has' if missing == 1 else 'people have'} to join first")
@@ -352,7 +361,8 @@ class Room:
     def lobby(self, player):
         return {"type": "lobby", "code": self.code, "you": player,
                 "players": [{"name": s["name"], "icon": s["icon"]} for s in self.seats],
-                **self.settings, "people": self.people}
+                "rounds": self.settings["rounds"], "cash": self.settings["cash"],
+                "opponents": self.opponents}
 
     def summary(self, player):
         """One line for the list of games on the first screen."""

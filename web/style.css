@@ -42,9 +42,9 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 #mine button { width: 100%; display: flex; align-items: center; gap: 8px; text-align: left; margin-bottom: 6px; }
 #mine span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #mine b { color: var(--mark); font-weight: 600; white-space: nowrap; } #mine small { color: var(--soft); white-space: nowrap; font-size: 14px; }
-#players { list-style: none; padding: 0; } #players li { display: flex; align-items: center; gap: 8px; min-height: 44px;
-  border-bottom: 1px solid var(--line); } #players small { color: var(--soft); font-size: 14px; } #players button { margin-left: auto; }
-#computers > div { display: flex; gap: 6px; margin-bottom: 6px; }
+#opponents > div { display: flex; gap: 6px; margin-bottom: 6px; }
+#opponents .joined { flex: 1; min-width: 0; min-height: 44px; display: flex; align-items: center; gap: 4px; padding-right: 8px;
+  border: 1px solid var(--line); border-radius: 6px; } #opponents .joined small { margin-left: auto; color: var(--soft); font-size: 14px; }
 
 /* Thumbs rest at the lower corners: aim on the left, power and Fire on the right. */
 #battle { flex-direction: row; gap: 6px; padding: calc(6px + var(--t)) var(--r) calc(6px + var(--b)) var(--l); }
