@@ -48,12 +48,13 @@ function show(screen) {
   if (screen === "battle") field.fit();
 }
 
+const TOAST_TIME = 2500;              // ms that a message stays up
 let toastTimer;
 function toast(text) {
   $("toast").textContent = text[0].toUpperCase() + text.slice(1) + (/[.!?]$/.test(text) ? "" : ".");
   $("toast").hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => ($("toast").hidden = true), 2500);
+  toastTimer = setTimeout(() => ($("toast").hidden = true), TOAST_TIME);
 }
 
 // ---------------------------------------------------------------- connection
@@ -194,6 +195,8 @@ function tick(now) {
   requestAnimationFrame(tick);
 }
 
+let reportedUntil = 0;                // when the message about the last damage is gone
+let resultsTimer;
 // Tells what the shot has done so far; it adds up while napalm burns or a tank falls.
 function report() {
   const shooter = field.hitBy;
@@ -210,6 +213,7 @@ function report() {
   });
   if (list.length > 3) parts.push(`${list.length - 3} more hit`);
   toast(`${whose}: ${parts.join(", ")}`);
+  reportedUntil = performance.now() + TOAST_TIME;
 }
 
 function watched(turn) {
@@ -266,9 +270,17 @@ function next(msg) {
 }
 
 // Results stay up until you have read them, even when others are shopping already.
+// The battle stays on screen until the message about the last shot is gone.
 function place() {
+  clearTimeout(resultsTimer);
+  if (!status) return;                // left the game while waiting
   const { results, phase } = status;
-  if (results && (results.over || current.shown !== results.round)) ranks(results);
+  const unread = results && (results.over || current.shown !== results.round);
+  const wait = reportedUntil - performance.now();
+  if (unread && wait > 0) {
+    show("battle");
+    resultsTimer = setTimeout(place, wait + 50);  // just after the message has gone
+  } else if (unread) ranks(results);
   else if (phase === "shop") shop();
   else show("battle");
 }
