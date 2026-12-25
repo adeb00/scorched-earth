@@ -44,8 +44,8 @@ logged out after a while.
 
 | Task | How |
 |---|---|
-| Update the game | `sh install.sh` again. Running games are kept. |
-| Undo a bad update | Stop the service and copy the files in `/var/lib/scorched-earth/before-update` back. |
+| Update the game | `sh install.sh` again. Running games are kept. See [DEPLOYING.md](DEPLOYING.md). |
+| Undo a bad update | See [Going back to an older version](DEPLOYING.md#going-back-to-an-older-version). |
 | Read the log | `journalctl -u scorched-earth -n 50` |
 | Backups | Schedule a VM backup in Proxmox under Datacenter > Backup. |
 

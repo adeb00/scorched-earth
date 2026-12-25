@@ -102,7 +102,8 @@ python3 -m venv .venv
 Then open `http://<address of this computer>:8080` on a phone on the same Wi-Fi.
 Leave out `--host 0.0.0.0` to allow only this computer. Pygame is not needed.
 
-To play over the internet, see [docs/HOSTING.md](docs/HOSTING.md). The plan and design
+To play over the internet, see [docs/HOSTING.md](docs/HOSTING.md). To update the server, see
+[docs/DEPLOYING.md](docs/DEPLOYING.md). The plan and design
 are in [docs/PLAN.md](docs/PLAN.md).
 
 ## Controls
