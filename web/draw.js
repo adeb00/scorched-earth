@@ -67,6 +67,8 @@ export class Field {
     for (const c of [this.land, this.sky]) [c.width, c.height] = game.size;
     this.hits = [];
     this.earlier = [];               // still fading after the shot before
+    this.lastShot = null;            // {angle, power, round} of your shot before
+    this.dragging = false;           // a finger is moving the aim line
     this.show(game.picture);
     this.fit();
   }
@@ -417,17 +419,53 @@ export class Field {
     }
   }
 
-  guide({ angle, power }) {
-    const t = this.pic.tanks[this.you];
-    const a = (angle * Math.PI) / 180, length = 20 + power / 4;
-    const { ctx } = this;
-    const points = [[t.x + 16 * Math.cos(a), t.y - 4 - 16 * Math.sin(a)],
-                    [t.x + length * Math.cos(a), t.y - 4 - length * Math.sin(a)]];
+  // The dotted aim line, and a faint one for your shot before in this round.
+  guide(aim) {
+    const t = this.pic.tanks[this.you], { ctx } = this;
+    const from = (r, a) => [t.x + r * Math.cos(a), t.y - 4 - r * Math.sin(a)];
+    const ray = ({ angle, power }) => [16, lineLength(power)].map((r) => from(r, (angle * Math.PI) / 180));
+    const dark = this.yellowSky(), last = this.lastShot;
+    if (last?.round === this.pic.round && (last.angle !== aim.angle || last.power !== aim.power)) {
+      ctx.globalAlpha = 0.45;
+      this.line(ray(last), dark ? DARK : "#fff", 1);
+      ctx.globalAlpha = 1;
+    }
+    const points = ray(aim);
     ctx.setLineDash([4, 4]);
-    if (this.yellowSky()) this.line(points, DARK, 3.4);      // an edge, to show on the ground too
-    this.line(points, this.yellowSky() ? "#fff" : "#ffd84a", 1.2);
+    if (dark) this.line(points, DARK, 3.4);      // an edge, to show on the ground too
+    this.line(points, dark ? "#fff" : "#ffd84a", 1.2);
     ctx.setLineDash([]);
+    if (!this.dragging) return;
+    const [x, y] = points[1];
+    this.disc(x, y, 3, dark ? DARK : "#ffd84a");
+    this.label(`${angleText(aim.angle)}  ${aim.power}`, { x, y }, 10 / this.scale, "#fff", 15);
   }
+}
+
+// ------------------------------------------------------------------ aim line
+// Lengths are in battlefield pixels.  Even without power the line has some length, so that
+// a small drag does not swing a weak shot around.
+const NO_POWER = 40, PER_PIXEL = 4;
+const lineLength = (power) => NO_POWER + power / PER_PIXEL;
+
+export const angleText = (angle) =>
+  angle === 90 ? "90°" : angle < 90 ? `${angle}° →` : `← ${180 - angle}°`;
+
+// Where the aim line ends, seen from the tank: [right, up].
+export function aimTip({ angle, power }) {
+  const a = (angle * Math.PI) / 180, r = lineLength(power);
+  return [r * Math.cos(a), r * Math.sin(a)];
+}
+
+// Moves the tip and returns [tip, {angle, power}].  It stays above the horizon and within
+// full power, so a drag that goes too far slides along the edge.
+export function moveTip([x, y], right, up, angle) {
+  x += right;
+  y = Math.max(0, y + up);
+  const r = Math.hypot(x, y), most = lineLength(1000);
+  if (r > most) [x, y] = [(x * most) / r, (y * most) / r];
+  if (r > 0) angle = (Math.atan2(y, x) * 180) / Math.PI;
+  return [[x, y], { angle, power: (Math.min(r, most) - NO_POWER) * PER_PIXEL }];
 }
 
 function flashLevel({ frame, up, down }) {

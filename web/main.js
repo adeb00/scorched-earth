@@ -1,4 +1,4 @@
-import { Field, drawIcon, drawTank, unpackLand } from "./draw.js";
+import { Field, aimTip, angleText, drawIcon, drawTank, moveTip, unpackLand } from "./draw.js";
 import { play, setSound, soundOn, wakeSound } from "./sound.js";
 
 const $ = (id) => document.getElementById(id);
@@ -317,8 +317,7 @@ function controls() {
   else placeFire();
   $("skip").hidden = !replay || speed > 1;
   const a = aim || { angle: null, power: null, weapon: null };
-  $("angle").textContent = a.angle == null ? "" : a.angle === 90 ? "90°" :
-    a.angle < 90 ? `${a.angle}° →` : `← ${180 - a.angle}°`;
+  $("angle").textContent = a.angle == null ? "" : angleText(a.angle);
   $("power").textContent = a.power ?? "";
   $("angle").ariaLabel = `Angle ${$("angle").textContent}`;
   $("power").ariaLabel = `Power ${$("power").textContent}`;
@@ -375,6 +374,7 @@ $("fire").onclick = () => {
     return toast("Tap a target first.");
   }
   fired = send({ type: "fire", ...aim });
+  if (fired) field.lastShot = { angle: aim.angle, power: aim.power, round: field.pic.round };
   controls();
 };
 
@@ -406,38 +406,48 @@ hold("right", "angle", -1, 0.6, 3);
 hold("less", "power", -1, 1, 18);
 hold("more", "power", 1, 1, 18);
 
-// Swipe anywhere on the field.  Up and down turns the barrel: up always raises it, and
-// past the top it comes down on the other side.  Sideways sets the power: more towards
-// where the barrel points, less the other way.  Each swipe does only one of the two,
-// depending on how it starts.
-const DEGREES = 0.35, POWER = 1.5;    // per pixel
+// Drag anywhere on the field to move the tip of the aim line by as much as the finger moves.
+// Its direction is the angle and its length the power.  Touching the field changes nothing:
+// the drag goes on from the aim there was, wherever it starts.
+const SLOW = 0.45, FAST_DRAG = 1.7;   // how far the tip moves per pixel of a slow and a fast drag
+const FULL_SPEED = 0.8;               // pixels per ms that count as fast
 let drag = null;
 $("field").onpointerdown = (event) => {
   if (drag || !game || event.target.closest("button")) return;
-  drag = { id: event.pointerId, x: event.clientX, y: event.clientY, key: null, rest: 0 };
+  drag = { id: event.pointerId, x: event.clientX, y: event.clientY, at: event.timeStamp, moved: false, speed: 0 };
   event.currentTarget.setPointerCapture(event.pointerId);
 };
 $("field").onpointermove = (event) => {
   if (drag?.id !== event.pointerId) return;
-  const dx = event.clientX - drag.x, dy = drag.y - event.clientY;
-  if (!drag.key) {
-    if (Math.hypot(dx, dy) <= 8) return;
-    drag.key = Math.abs(dy) > Math.abs(dx) ? "angle" : "power";
-    drag.side = aim?.angle > 90 ? -1 : 1;       // barrel points left or right
-  } else if (aim) {
-    const value = aim[drag.key] + drag.rest + (drag.key === "angle" ? dy * DEGREES : dx * POWER) * drag.side;
-    setAim({ [drag.key]: value });
-    drag.rest = value - Math.round(value);      // slow swipes add up
+  const dx = event.clientX - drag.x, dy = drag.y - event.clientY, far = Math.hypot(dx, dy);
+  if (!drag.moved) {
+    if (far <= 8) return;             // still a tap
+    drag.moved = true;
+  } else if (aim && !fired) {
+    drag.speed += (far / Math.max(1, event.timeStamp - drag.at) - drag.speed) * 0.4;
+    const gain = (SLOW + (FAST_DRAG - SLOW) * Math.min(1, drag.speed / FULL_SPEED)) / field.scale;
+    // The tip keeps its fractions, so slow drags add up, unless something else changed the aim.
+    if (aim.angle !== drag.angle || aim.power !== drag.power) drag.tip = aimTip(aim);
+    const [tip, changes] = moveTip(drag.tip, dx * gain, dy * gain, aim.angle);
+    setAim(changes);
+    Object.assign(drag, { tip, angle: aim.angle, power: aim.power });
+    field.dragging = true;
   }
   drag.x = event.clientX;
   drag.y = event.clientY;
+  drag.at = event.timeStamp;
 };
 $("field").onpointerup = (event) => {
   if (drag?.id !== event.pointerId) return;
-  if (!drag.key) tap(...field.locate(event));
+  if (!drag.moved) tap(...field.locate(event));
   drag = null;
+  field.dragging = false;
 };
-$("field").onpointercancel = () => (drag = null);
+$("field").onpointercancel = (event) => {
+  if (drag?.id !== event.pointerId) return;
+  drag = null;
+  field.dragging = false;
+};
 
 function tap(x, y) {
   const near = field.pic.tanks
