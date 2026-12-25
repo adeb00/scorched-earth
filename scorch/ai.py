@@ -299,7 +299,55 @@ def take_turn(state, tank):
     _resolve_unknown(state, tank)                   # FUN_3014_10bd Unknown re-roll
     cls = tank.ai_class
     fn = _TURN.get(cls, _turn_shooter)
-    return fn(state, tank)
+    angle, power, weapon = fn(state, tank)
+    if state.terrain.has_roof and cls != C.AI_MORON:
+        angle, power = _duck_roof(state, tank, angle, power)
+    return angle, power, weapon
+
+
+def _fly(state, tank, angle, power, roof=True):
+    """Simulate a shot in a cave: (x, y, hit the roof).  Without `roof` it flies through."""
+    proj = physics.launch(tank, state.cfg, _DUMMY_WEAPON, power, angle)
+    proj.guidance = None
+    for _ in range(20 * 60 * C.PHYSICS_SUBSTEPS):
+        physics.step(proj, state.cfg)
+        if not physics.handle_walls(proj, state.cfg, state.w, state.h):
+            break
+        x, y = int(proj.px), int(proj.py)
+        if y >= state.h - 1:
+            break
+        if state.terrain.is_dirt(x, y):
+            if state.terrain.roof_bottom(x, y) is None:
+                break
+            if roof:
+                return proj.px, proj.py, True
+    return proj.px, proj.py, False
+
+
+def _duck_roof(state, tank, angle, power):
+    """RECONSTRUCTED: in a cave, swap a shot that would hit the roof for a flatter one
+    that comes down in the same place, so each type keeps its own aim."""
+    if not _fly(state, tank, angle, power)[2]:
+        return angle, power
+    aim_x = _fly(state, tank, angle, power, roof=False)[0]
+    target = _enemy_nearest_x(state, tank, aim_x)
+    if target is None:
+        return angle, power
+    best = (abs(aim_x - tank.x) + state.w, angle, power)
+    for elev in range(70, 4, -5):
+        turned = elev if aim_x >= tank.x else 180 - elev
+        strength = _solve_power(state.cfg, tank.x, tank.y, aim_x, target.y, elev)
+        for _ in range(3):                      # correct for wind
+            if strength is None or not 30 <= strength <= 1000:
+                break
+            x, _y, roof = _fly(state, tank, turned, strength)
+            if roof:
+                break
+            best = min(best, (abs(x - aim_x), turned, int(round(strength))))
+            if best[0] < 5:
+                return best[1:]
+            strength *= math.sqrt(max(1, abs(aim_x - tank.x)) / max(1, abs(x - tank.x)))
+    return best[1:]
 
 
 def _wind_seed_angle(state, right):

@@ -266,6 +266,11 @@ function info() {
   $("turn").textContent = shooter == null || phase === "round_end" ? "" :
     (shooter === game.you ? "Your turn" : game.players[shooter].name) +
     (!replay && timeLeft() ? `, ${timeLeft()}` : "");
+  const cave = field.pic.sky === "CAVERN" && ["turn_start", "aim", "firing"].includes(phase) && round;
+  if (cave !== false && current.cave !== cave) {
+    current.cave = cave;
+    toast("You are in a cave! Shots that go too high hit the roof");
+  }
   $("wind").textContent = wind === 0 ? "No wind" : wind > 0 ? `Wind ${wind} →` : `← Wind ${-wind}`;
 }
 

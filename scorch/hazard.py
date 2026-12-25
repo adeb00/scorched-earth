@@ -38,6 +38,8 @@ exactly as it would a shell hit (catalog 11 s.3).
 """
 import math
 
+import numpy as np
+
 from . import constants as C
 from . import damage
 from .sound import sfx
@@ -269,35 +271,53 @@ def age_bolts(state, max_frames=6):
 # ---------------------------------------------------------------------------
 # CAVERN ceiling (interacts with the terrain top)
 # ---------------------------------------------------------------------------
-CAVERN_CEILING_ROWS = 10       # px: thickness of the dirt ceiling at the top.
+# RECONSTRUCTED shape; all sizes are parts of the field height.
+CAVE_ROOF = (0.10, 0.17)       # how thick the roof is between the hanging rocks
+CAVE_SPIKE = (0.03, 0.10)      # how far a hanging rock sticks out below it
+CAVE_PEAK = (0.52, 0.66)       # the highest ground: leaves room to shoot under the roof
 
 
 def install_cavern_ceiling(state):
-    """Stamp a solid dirt ceiling across the top rows of the terrain for a CAVERN
-    sky, so shells bounce/explode against it like the ground.
+    """Give a CAVERN round an uneven rock roof with hanging rocks.
 
     The CAVERN sky is "actually a landscape" (the README note quoted at
-    06_messages_world.md:112): the top of the playfield is solid rock.  This
-    writes dirt-band pixels into the terrain plane's top rows; because the
-    terrain framebuffer is the single collision authority (terrain.is_dirt drives
-    every shell collision and crater carve in game._check_collision /
-    weapon_behaviors), a ceiling written here is automatically a surface that
-    shells collide with and craters can chew into.  Idempotent per round (called
-    once from start_round after terrain.generate).
+    06_messages_world.md:112): the top of the playfield is solid rock.  It is written
+    into the terrain plane, so shells collide with it and craters chew into it.
+    Called once from start_round, after terrain.generate and before the tanks are
+    placed.  Mountains are lowered to keep them clear of the roof.
 
-    Returns the number of ceiling rows written.  No-op when the sky is not
+    Returns the depth of the roof for every column, or None when the sky is not
     CAVERN."""
     sky = getattr(state, "live_sky", None) or resolve_round_sky(state.cfg, state.rng)
     if sky.upper() != "CAVERN":
-        return 0
-    rows = min(CAVERN_CEILING_ROWS, state.terrain.h)
-    # solid mid-dirt band so it reads as dirt to is_dirt / is_solid and shades
-    # like the ground crust (constants.DIRT_SHADE_*).
-    fill = C.DIRT_SHADE_LO + 8
-    crust = C.DIRT_SHADE_HI
-    grid = state.terrain.grid
-    grid[:, 0:rows] = fill
-    state.terrain.has_roof = True           # keeps settle() from dropping it
-    if rows >= 1:
-        grid[:, rows - 1:rows] = crust      # a crust row at the cave-floor edge
-    return rows
+        return None
+    t, rng = state.terrain, state.rng
+    w, h = t.w, t.h
+
+    ground = np.array([t.column_top(x) for x in range(w)], dtype=float)
+    peak, floor = rng.uniform(*CAVE_PEAK) * h, ground.max()
+    if ground.min() < peak < floor:
+        ground = floor - (floor - ground) * (floor - peak) / (floor - ground.min())
+        t.grid[:] = C.COL_SKY
+        t._rasterize(ground, rng)
+
+    # The roof: random heights joined by lines, with some roughness.
+    knots = np.append(np.arange(0, w, 40), w - 1)
+    depth = np.interp(np.arange(w), knots, [rng.uniform(*CAVE_ROOF) * h for _ in knots])
+    x = 0
+    while True:                             # hanging rocks, wide at the top
+        x += 25 + rng.pick(75)
+        if x >= w:
+            break
+        length, half = rng.uniform(*CAVE_SPIKE) * h, 5 + rng.pick(8)
+        for col in range(max(0, x - half), min(w, x + half + 1)):
+            depth[col] += length * (1 - abs(col - x) / (half + 1)) ** 1.5
+    depth = [int(d) + rng.pick(3) for d in depth]
+
+    for x, rows in enumerate(depth):
+        col = t.grid[x]
+        col[:rows] = C.DIRT_SHADE_LO + 8
+        col[:rows // 3] = C.DIRT_SHADE_LO + 3       # darker deep inside, like the ground
+        col[rows - 2:rows] = C.DIRT_SHADE_HI
+    t.has_roof = True                       # keeps settle() from dropping it
+    return depth

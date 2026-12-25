@@ -81,6 +81,16 @@ class Terrain:
         idx = int(np.argmax(sub))
         return gap + idx if sub[idx] else self.h
 
+    def roof_bottom(self, x, y):
+        """First open row below the cavern roof if (x, y) is part of the roof, else None."""
+        if not self.has_roof or not (0 <= x < self.w and 0 <= y < self.h):
+            return None
+        col = self.grid[x]
+        solid = (col == C.COL_DIRT) | ((col >= C.DIRT_SHADE_LO) & (col <= C.DIRT_SHADE_HI))
+        if solid.all() or not solid[:y + 1].all():
+            return None
+        return int(np.argmin(solid))
+
     # ---- generation ----
     def generate(self, cfg, rng, mtn_files=None):
         self.grid[:] = C.COL_SKY

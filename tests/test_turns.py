@@ -13,7 +13,7 @@ from pathlib import Path
 
 import numpy as np
 
-from scorch import napalm, turns, weapons
+from scorch import ai, constants as C, napalm, turns, weapons
 from scorch.config import Config
 from scorch.game import AIM, GAME_OVER, ROUND_END, SHOP
 
@@ -135,6 +135,43 @@ class TurnTests(unittest.TestCase):
             if n == 5:
                 break
         self.assertGreater(np.mean(gs.terrain.grid[:, 0] > 0), 0.5)
+
+    def test_cave_leaves_room_to_shoot(self):
+        for seed in range(8):
+            gs = make_game(seed, SKY="CAVERN")
+            gs.begin_next_round()
+            land = gs.terrain
+            for x in range(land.w):
+                self.assertGreater(land.column_top(x) - land.roof_bottom(x, 0), 90)
+            for tank in gs.tanks:
+                self.assertGreater(tank.y, 200)
+
+    def test_computers_shoot_under_the_roof(self):
+        for seed in range(8):
+            gs = make_game(seed, humans=1, ais=5, SKY="CAVERN")
+            gs.begin_next_round()
+            for tank in gs.tanks[1:]:
+                if tank.ai_class in (C.AI_MORON, C.AI_UNKNOWN):
+                    continue
+                angle, power, _ = ai.take_turn(gs, tank)
+                self.assertFalse(ai._fly(gs, tank, angle, power)[2], (seed, tank.ai_class))
+
+    def test_every_weapon_goes_off_at_the_roof(self):
+        def cave(gs):
+            gs.terrain.grid[:, :60] = 0x60
+            gs.terrain.has_roof = True
+        for item in weapons.ITEMS:
+            if not item.offensive or item.behavior in ("laser", "plasma", "plasma_laser", "riot_wedge"):
+                continue                      # these do not fly
+            with self.subTest(item.name):
+                gs, me, (far,), replay = self.fire(item.name, 80, 900, others=(900,), setup=cave)
+                if item.behavior != "leapfrog":           # it hops on, down to the ground
+                    self.assertLess(gs.last_landing[1], 130)
+                self.assertEqual(far.health, 100)
+                self.assertLess(len(replay["frames"]), 1500)
+                if item.behavior == "napalm":
+                    drops = [f["napalm"] for f in replay["frames"] if f.get("napalm")]
+                    self.assertGreater(max(max(d[1::2]) for d in drops), 250)
 
     # ------------------------------------------------------------------- weapons
     def fire(self, name, angle, power, ground=lambda x: 300, me=200, others=(600,), setup=None):

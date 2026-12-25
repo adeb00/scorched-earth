@@ -1509,6 +1509,12 @@ class GameState:
             wb.detonate(self, proj, x, y)               # radial + crater
             proj.active = False
         else:  # terrain
+            # The roof of a cave: nothing rolls or tunnels there, it goes off at once,
+            # and liquids pour out below the rock.
+            below = self.terrain.roof_bottom(x, y)
+            if below is not None:
+                proj.contact = True
+                y = below
             # Contact Trigger disables tunnelling/rolling: the shot detonates on
             # first ground contact instead of burrowing or rolling on (DOC L1436).
             if not proj.contact:
@@ -1538,10 +1544,10 @@ class GameState:
                 return
             wb.detonate(self, proj, x, y)
             if beh == "leapfrog" and proj.warheads_left > 1:
-                self._leapfrog_hop(proj, x, y)
+                self._leapfrog_hop(proj, x, y, from_roof=below is not None)
             proj.active = False
 
-    def _leapfrog_hop(self, proj, x, y):
+    def _leapfrog_hop(self, proj, x, y, from_roof=False):
         """Leapfrog: next warhead launches forward from the impact (3 total)."""
         idx = proj.weapon.warheads - proj.warheads_left + 1
         radii = proj.weapon.params.get("radii", [20, 25, 30])
@@ -1553,6 +1559,8 @@ class GameState:
         nxt.weapon.warheads = proj.weapon.warheads
         nxt.weapon.blast = radii[min(idx, len(radii) - 1)]
         nxt.px, nxt.py = float(x), float(y - 4)
+        if from_roof:                       # it drops off the roof of a cave
+            nxt.py, nxt.vy = float(y + 4), 0.0
         nxt.contact = proj.contact          # carry the contact trigger to the hop
         self.projectiles.append(nxt)
 
