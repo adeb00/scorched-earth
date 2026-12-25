@@ -11,6 +11,7 @@ const SKIES = {                      // [top, bottom]; the server adds SHADED
 const TANK_SIZE = 1.6;               // tanks are drawn as wide as the area that can be hit
 const DARK = "#1a1050";               // marks on a yellow sky
 const TRAIL = 14;                    // frames that a shot's trail stays visible
+const HIT_TIME = 2500;                // ms that the damage stays above a tank
 const css = ([r, g, b], a = 1) => `rgba(${r | 0},${g | 0},${b | 0},${a})`;
 const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
 
@@ -64,6 +65,8 @@ export class Field {
     this.you = game.you;
     [this.w, this.h] = game.size;
     for (const c of [this.land, this.sky]) [c.width, c.height] = game.size;
+    this.hits = [];
+    this.earlier = [];               // still fading after the shot before
     this.show(game.picture);
     this.fit();
   }
@@ -77,12 +80,39 @@ export class Field {
     this.paintSky();
   }
 
+  // Returns true when a shot did damage in this frame.
   step(frame) {
+    const { tanks, phase, shooter } = this.pic;
+    const flying = (p) => p === "firing" || p === "settle";
     Object.assign(this.pic, frame);
+    const shooting = flying(phase) || flying(this.pic.phase);
+    // The last damage can come in the frame that already gives the turn to the next player.
+    this.hitBy = flying(phase) ? shooter : this.pic.shooter;
+    const hurt = !!frame.tanks && shooting && this.hurt(tanks, frame.tanks);
     if (frame.land) this.paintLand(frame.land);
     if (frame.sky) this.paintSky();
     this.trail.push(this.pic.shots);
     if (this.trail.length > TRAIL) this.trail.shift();
+    return hurt;
+  }
+
+  newShot() {
+    this.earlier = this.hits;
+    this.hits = [];
+  }
+
+  // Adds up what every tank lost: hits[player] = {health, shield, dead, at}.
+  hurt(before, after) {
+    let any = false;
+    after.forEach((t, i) => {
+      const health = Math.max(0, before[i].health - t.health);
+      const shield = Math.max(0, before[i].shield_hp - t.shield_hp);
+      if (!health && !shield) return;
+      const hit = this.hits[i] || { health: 0, shield: 0 };
+      this.hits[i] = { health: hit.health + health, shield: hit.shield + shield, dead: !t.alive, at: performance.now() };
+      any = true;
+    });
+    return any;
   }
 
   fit() {
@@ -174,6 +204,11 @@ export class Field {
       this.ring(target[0], target[1], 9, this.yellowSky() ? "#fff" : "#ffd84a");
       this.dot(target[0] - 1, target[1] - 1, this.yellowSky() ? DARK : "#ffd84a", 2);
     }
+    for (const hits of [this.earlier, this.hits]) {
+      hits.forEach((hit, i) => {
+        if (hits === this.hits || !this.hits[i]) this.damage(hit, pic.tanks[i], pic.speech?.tank === i);
+      });
+    }
     if (pic.speech) this.label(pic.speech.text, pic.tanks[pic.speech.tank], 46, "#fff");
   }
 
@@ -212,9 +247,20 @@ export class Field {
     this.ctx.fill();
   }
 
-  label(text, tank, up, colour) {
+  // What a tank just lost, rising above its name.
+  damage({ health, shield, at }, tank, talking) {
+    const age = (performance.now() - at) / HIT_TIME;
+    if (age > 1) return;
+    this.ctx.globalAlpha = Math.min(1, (1 - age) * 3);
+    const up = 34 + (talking ? 32 : 16) / this.scale + 14 * age;
+    const text = Math.round(health || shield);
+    this.label(`−${text}`, tank, up, health ? "#ff8a70" : "#78c8ff", 17);
+    this.ctx.globalAlpha = 1;
+  }
+
+  label(text, tank, up, colour, size = 11) {
     const { ctx } = this;
-    ctx.font = `600 ${11 / this.scale}px system-ui, sans-serif`;
+    ctx.font = `600 ${size / this.scale}px system-ui, sans-serif`;
     ctx.textAlign = "center";
     ctx.lineWidth = 3 / this.scale;
     ctx.lineJoin = "round";

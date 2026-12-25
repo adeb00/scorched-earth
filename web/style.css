@@ -17,6 +17,9 @@ button, input, select { font: inherit; color: inherit; min-height: 44px; border-
   border: 1px solid var(--line); background: var(--raised); padding: 0 14px; touch-action: manipulation; }
 input, select { font-size: 16px; background: var(--panel); width: 100%; user-select: text;
   -webkit-user-select: text; }
+/* The area to touch is larger than the button, and it is all button: never the text or picture. */
+button { position: relative; } button > * { pointer-events: none; }
+button::after { content: ""; position: absolute; inset: -4px -3px; }
 button:active { background: var(--line); } button:disabled { opacity: .4; }
 button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--mark); outline-offset: 1px; }
 .go { background: var(--go); border-color: var(--go); color: #fff; font-weight: 700; }
@@ -55,6 +58,10 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 #controls button { pointer-events: auto; height: 40px; min-height: 0; padding: 0 10px; white-space: nowrap;
   font-variant-numeric: tabular-nums; }
 #battle button:not(.go) { background: #382e26c0; } #battle button:not(.go):active { background: var(--line); }
+#battle button { touch-action: none; }
+/* An iPhone keeps touches at the very top for itself, so these reach further down. */
+#controls > button::after, .tune > button::after, #skip::after { inset: -8px -3px -18px; }
+#fire::after { inset: -14px -14px -10px; }
 #menu { width: 44px; }
 #weapon { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; gap: 6px; font-size: 14px; }
 #weapon span { overflow: hidden; text-overflow: ellipsis; } #weapon canvas { flex: none; }
@@ -102,7 +109,7 @@ blockquote { max-width: 640px; margin: 12px auto; color: var(--soft); } cite { d
 #sheet input { grid-column: 1 / -1; }
 #sheet button b { margin-left: auto; font-weight: 400; color: var(--soft); }
 
-#toast, #offline { position: fixed; left: 50%; top: calc(76px + var(--t)); transform: translateX(-50%);
+#toast, #offline { width: max-content; max-width: 90vw; position: fixed; left: 50%; top: calc(76px + var(--t)); transform: translateX(-50%);
   background: #000c; border: 1px solid var(--line); border-radius: 6px; padding: 8px 14px; z-index: 5; }
 #rotate { position: fixed; inset: 0; z-index: 9; background: var(--ground); display: none; place-items: center;
   text-align: center; font-size: 20px; padding: 24px; }

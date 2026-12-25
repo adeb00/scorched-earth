@@ -185,13 +185,31 @@ function tick(now) {
         while (!replay && waiting.length) next(waiting.shift());
         continue;
       }
-      field.step(frame);
+      if (field.step(frame)) report();
       if (speed === 1) for (const [name, options] of frame.sounds || []) play(name, options);
     }
     info();
   }
   if (!$("battle").hidden) field.render(aim, status?.your_turn && aim ? status.target : null);
   requestAnimationFrame(tick);
+}
+
+// Tells what the shot has done so far; it adds up while napalm burns or a tank falls.
+function report() {
+  const shooter = field.hitBy;
+  if (shooter == null) return;
+  const whose = shooter === game.you ? "Your shot" : `${game.players[shooter].name}'s shot`;
+  const list = field.hits.map((hit, i) => ({ ...hit, i, total: Math.round(hit.health + hit.shield) }))
+    .filter((hit) => hit.total).sort((a, b) => b.total - a.total);
+  const parts = list.slice(0, 3).map(({ i, health, shield, dead, total }, n) => {
+    const me = i === game.you, self = i === shooter;
+    const target = health ? (me ? (self ? "yourself" : "you") : self ? "themselves" : game.players[i].name)
+      : me ? "your shield" : self ? "their own shield" : `${game.players[i].name}'s shield`;
+    const note = dead ? " (destroyed)" : health && shield ? ` (${Math.round(shield)} to the shield)` : "";
+    return `${total}${n ? "" : " damage"} to ${target}${note}`;
+  });
+  if (list.length > 3) parts.push(`${list.length - 3} more hit`);
+  toast(`${whose}: ${parts.join(", ")}`);
 }
 
 function watched(turn) {
@@ -211,7 +229,12 @@ function next(msg) {
   } else if (msg.type === "replay") {
     aim = null;
     owed = 0;
+    field.newShot();
+    // A laser or a plasma blast has done its damage before the replay starts.
+    const hurt = msg.start.phase === "firing" && field.hurt(field.pic.tanks, msg.start.tanks);
     field.show(msg.start);
+    field.hitBy = msg.start.shooter;
+    if (hurt) report();
     replay = { frames: msg.frames, at: 0, n: msg.n };
     show("battle");
     if (status) status.your_turn = false;
@@ -423,6 +446,19 @@ $("skip").onclick = () => {
   speed = FAST;
   controls();
 };
+
+// A phone drops a tap when the finger slides a little, so during a battle the buttons
+// decide for themselves.  Mouse and keyboard keep using plain clicks.
+const SLIDE = 24;                     // pixels a finger may end up outside a button
+for (const id of ["menu", "weapon", "gear", "angle", "power", "fire", "skip"]) {
+  $(id).addEventListener("touchend", (event) => {
+    if (event.touches.length || !event.cancelable) return;
+    event.preventDefault();           // no second click from the browser
+    const { clientX: x, clientY: y } = event.changedTouches[0];
+    const box = $(id).getBoundingClientRect();
+    if (x > box.left - SLIDE && x < box.right + SLIDE && y > box.top - SLIDE && y < box.bottom + SLIDE) $(id).click();
+  }, { passive: false });
+}
 
 // -------------------------------------------------------------------- sheets
 let redoSheet = null;
