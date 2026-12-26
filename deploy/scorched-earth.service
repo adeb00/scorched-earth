@@ -7,6 +7,8 @@ User=scorched
 WorkingDirectory=/opt/scorched-earth
 ExecStart=/opt/scorched-earth/.venv/bin/python -m server --port 8080 --database /var/lib/scorched-earth/rooms.sqlite3
 Environment=PYTHONDONTWRITEBYTECODE=1
+# Optional.  Holds ADMIN_PASSWORD=..., which turns on the admin page.
+EnvironmentFile=-/etc/scorched-earth.env
 StateDirectory=scorched-earth
 StateDirectoryMode=0700
 Restart=on-failure

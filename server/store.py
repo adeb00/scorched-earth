@@ -4,6 +4,7 @@ import sqlite3
 import time
 
 from scorch import turns
+from scorch.turns import SaveFormatError
 
 from .rooms import Room
 
@@ -69,6 +70,21 @@ class Store:
         """The room, or None if it has been deleted."""
         row = self.db.execute("SELECT info, game FROM games WHERE id = ?", (room_id,)).fetchone()
         return row and Room(row[1] and turns.load_game(row[1]), **json.loads(row[0]))
+
+    def recent(self):
+        """All game numbers, the last used first."""
+        return [r[0] for r in self.db.execute("SELECT id FROM games ORDER BY used DESC, id DESC")]
+
+    def look(self, room_id):
+        """(code, when it was last used, room) for the admin page.  The room is None
+        if this version cannot open it.  None if the game has been deleted."""
+        row = self.db.execute("SELECT code, used FROM games WHERE id = ?", (room_id,)).fetchone()
+        if row is None:
+            return None
+        try:
+            return (*row, self.load(room_id))
+        except SaveFormatError:
+            return (*row, None)
 
     def replays_after(self, room_id, n):
         return [r[0] for r in self.db.execute(

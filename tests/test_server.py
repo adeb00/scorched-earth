@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from aiohttp import BasicAuth
 from aiohttp.test_utils import TestClient, TestServer
 
 from scorch import weapons
@@ -295,6 +296,8 @@ class RoomTests(unittest.TestCase):
 
 
 class WebTests(unittest.IsolatedAsyncioTestCase):
+    admin_password = "sécret"
+
     async def asyncSetUp(self):
         self.folder = tempfile.TemporaryDirectory()
         self.database = str(Path(self.folder.name) / "rooms.sqlite3")
@@ -304,7 +307,7 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
         self.client = await self.start()
 
     async def start(self):
-        client = TestClient(TestServer(await server_app.make_app(self.database)))
+        client = TestClient(TestServer(await server_app.make_app(self.database, self.admin_password)))
         await client.start_server()
         return client
 
@@ -452,6 +455,58 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
             await ws.send_str(bad)
             await ws.receive(timeout=5)
             self.assertTrue(ws.closed)
+
+    async def admin(self, path="/admin.json", password="sécret"):
+        return await self.client.get(path, auth=BasicAuth("", password, "utf-8"))
+
+    async def test_admin_sees_all_games(self):
+        self.assertEqual((await (await self.admin()).json())["games"], [])
+        _, _, lobby = await self.create(opponents=[0, 6])
+        ann, ann_key, code = await self.create(opponents=[0, 6], rounds=3)
+        bob = await self.enter(type="join", code=code, name="Bob", icon=1)
+        await self.until(bob, "lobby")
+        await ann.send_json({"type": "start"})
+        await self.until(ann, "status")
+        await self.until(bob, "status")
+        await bob.send_json({"type": "quit"})
+        await ann.send_json({"type": "buy", "item": 1})
+        await self.until(ann, "status")
+        response = await self.admin()
+        text = await response.text()
+        playing, waiting = json.loads(text)["games"]
+        self.assertEqual((playing["code"], playing["state"], playing["round"], playing["rounds"],
+                          playing["computers"]), (code, "shop", 1, 3, 1))
+        self.assertEqual([(p["name"], p["online"], p["waiting"], p["quit"]) for p in playing["people"]],
+                         [("Ann", True, True, False), ("Bob", False, False, True)])
+        self.assertEqual((waiting["code"], waiting["state"], waiting["missing"], waiting["computers"]),
+                         (lobby, "lobby", 1, 1))
+        self.assertNotIn(ann_key, text)
+        self.assertNotIn(server_app.hashed(ann_key), text)
+
+        with mock.patch("scorch.turns.SAVE_FORMAT", 255):       # made by another version
+            games = (await (await self.admin()).json())["games"]
+        self.assertEqual({g["code"]: g["state"] for g in games}, {code: "broken", lobby: "lobby"})
+
+    async def test_admin_needs_the_password(self):
+        self.assertEqual((await self.client.get("/admin")).status, 200)      # the login form
+        self.assertEqual((await self.admin()).status, 200)
+        response = await self.client.get("/admin.json")
+        self.assertEqual(response.status, 401)
+        self.assertNotIn("WWW-Authenticate", response.headers)
+        for bad in ("Basic", "Basic !", "Bearer x", "Basic /w=="):
+            response = await self.client.get("/admin.json", headers={"Authorization": bad})
+            self.assertEqual(response.status, 401, bad)
+        for _ in range(6):
+            self.assertEqual((await self.admin(password="guess")).status, 401)
+        self.assertEqual((await self.admin()).status, 429)
+
+    async def test_no_admin_page_without_a_password_on_the_server(self):
+        await self.client.close()
+        for self.admin_password in (None, ""):
+            self.client = await self.start()
+            self.assertEqual((await self.admin("/admin", "")).status, 404)
+            self.assertEqual((await self.admin("/admin.json", "")).status, 404)
+            await self.client.close()
 
     async def test_only_page_files_are_served(self):
         self.assertEqual((await self.client.get("/")).status, 200)

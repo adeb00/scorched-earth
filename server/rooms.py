@@ -385,6 +385,22 @@ class Room:
                  "you" if player in self.waiting() else "others")
         return {"code": self.code, "names": names, "state": state, "people": self.people}
 
+    def overview(self, online):
+        """What the admin page shows.  `online` holds the hashed keys now connected."""
+        gs, waiting = self.gs, self.waiting()
+        return {
+            "state": "lobby" if not gs else "over" if gs.phase == GAME_OVER else
+                     "shop" if gs.phase == SHOP else "playing",
+            "people": [{"name": s["name"], "online": s["key"] in online, "waiting": i in waiting,
+                        "away": i in self.away, "quit": i in self.quit}
+                       for i, s in enumerate(self.seats)],
+            "missing": 0 if gs else self.people - len(self.seats),
+            "computers": len(gs.tanks) - len(self.seats) if gs else
+                         len(self.opponents) - self.opponents.count(HUMAN),
+            "round": min(gs.round_index + 1, gs.cfg.MAXROUNDS) if gs else 0,
+            "rounds": self.settings["rounds"],
+        }
+
     def snapshot(self, player):
         """Everything a phone needs to show the room from scratch."""
         gs = self.gs

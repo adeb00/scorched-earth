@@ -2,18 +2,21 @@
 
     python -m server                     this computer only
     python -m server --host 0.0.0.0      also phones on the same Wi-Fi
+
+Set ADMIN_PASSWORD in the environment to turn on the list of all games at /admin.
 """
 import argparse
 import asyncio
 import hashlib
 import json
 import logging
+import os
 import secrets
 import time
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 
-from aiohttp import WSMsgType, web
+from aiohttp import BasicAuth, WSMsgType, web
 
 from scorch.turns import SaveFormatError, TurnError
 
@@ -313,6 +316,20 @@ class Game:
         for me in list(self.people.get(room_id, {})):
             await self.tell(room_id, room, me)
 
+    # ------------------------------------------------------------------ admin
+    async def overview(self):
+        """Every game on the server.  Looks at one at a time, so play can go on."""
+        games = []
+        for room_id in await self.run(self.store.recent):
+            found = await self.run(self.store.look, room_id)
+            if found is None:                       # deleted in the meantime
+                continue
+            code, used, room = found
+            games.append({"code": code, "idle": max(0, round(time.time() - used)),
+                          **(room.overview(set(self.people.get(room_id, ()))) if room
+                             else {"state": "broken"})})
+        return {"games": games, "most": MAX_GAMES, "connections": self.sockets}
+
     # ------------------------------------------------------------------ clock
     async def clock(self):
         """Move on games in which somebody has run out of time."""
@@ -351,7 +368,28 @@ async def headers(request, handler):
     return response
 
 
-async def make_app(database):
+def admin_only(password, handler):
+    """Refuse requests without the admin password, which the login form sends along."""
+    wrong = Limit(10, 60)
+
+    async def guarded(request):
+        if wrong.full():
+            return web.Response(status=429, text="Too many wrong passwords. Try again in a minute.")
+        given = request.headers.get("Authorization")
+        if given:
+            try:
+                attempt = BasicAuth.decode(given, encoding="utf-8").password
+            except ValueError:
+                attempt = ""
+            if secrets.compare_digest(attempt.encode(), password.encode()):
+                return await handler(request)
+            wrong.add()
+        # No WWW-Authenticate: the page has its own form, so the browser must not ask too.
+        return web.Response(status=401, text="That password is not right.")
+    return guarded
+
+
+async def make_app(database, admin_password=None):
     game, art = Game(Store(database)), assets.build()
 
     async def page(request):
@@ -365,6 +403,12 @@ async def make_app(database):
         response.enable_compression()
         return response
 
+    async def admin_page(request):
+        return web.FileResponse(WEB / "admin.html")
+
+    async def admin_games(request):
+        return web.json_response(await game.overview())
+
     async def background(app):
         clock = asyncio.create_task(game.clock())
         yield
@@ -374,6 +418,9 @@ async def make_app(database):
 
     app = web.Application(middlewares=[headers])
     app.cleanup_ctx.append(background)
+    if admin_password:                # without one there is no admin page at all
+        app.add_routes([web.get("/admin", admin_page),
+                        web.get("/admin.json", admin_only(admin_password, admin_games))])
     app.add_routes([web.get("/ws", game.socket), web.get("/assets.json", art_file),
                     web.get("/{name:[^/]*}", page)])
     return app
@@ -386,4 +433,5 @@ def main():
     parser.add_argument("--database", default="rooms.sqlite3")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
-    web.run_app(make_app(args.database), host=args.host, port=args.port, access_log=None)
+    app = make_app(args.database, os.environ.get("ADMIN_PASSWORD"))
+    web.run_app(app, host=args.host, port=args.port, access_log=None)

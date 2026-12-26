@@ -40,6 +40,23 @@ The setting survives a restart of the VM. `tailscale funnel reset` closes the tu
 In the Tailscale admin console, turn off key expiry for this machine. Otherwise it is
 logged out after a while.
 
+## See all games
+
+The page `/admin` lists every game on the server: who plays, who is online, whose turn it
+is and when it last changed. It is off until you set a password. As root on the VM:
+
+```
+(umask 077; echo "ADMIN_PASSWORD=$(openssl rand -hex 16)" > /etc/scorched-earth.env)
+systemctl restart scorched-earth
+cat /etc/scorched-earth.env
+```
+
+Then open `https://….ts.net/admin` and log in with that password. The page
+is on the public address, so use a long random password like this one. After 10 wrong
+passwords in a minute, nobody can see the list for up to a minute.
+
+To turn the page off, delete the file and restart the server.
+
 ## Looking after it
 
 | Task | How |
