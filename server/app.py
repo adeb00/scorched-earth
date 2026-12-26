@@ -403,6 +403,12 @@ async def make_app(database, admin_password=None):
         response.enable_compression()
         return response
 
+    async def scores_page(request):
+        return web.FileResponse(WEB / "highscores.html")
+
+    async def scores(request):
+        return web.json_response(await game.run(game.store.highscores))
+
     async def admin_page(request):
         return web.FileResponse(WEB / "admin.html")
 
@@ -422,6 +428,7 @@ async def make_app(database, admin_password=None):
         app.add_routes([web.get("/admin", admin_page),
                         web.get("/admin.json", admin_only(admin_password, admin_games))])
     app.add_routes([web.get("/ws", game.socket), web.get("/assets.json", art_file),
+                    web.get("/highscores", scores_page), web.get("/highscores.json", scores),
                     web.get("/{name:[^/]*}", page)])
     return app
 

@@ -385,6 +385,16 @@ class Room:
                  "you" if player in self.waiting() else "others")
         return {"code": self.code, "names": names, "state": state, "people": self.people}
 
+    def highscores(self):
+        """(name, score, other people, computers) of everyone who finished the game.
+        Only people count: no computers, and nobody who left early."""
+        if not self.gs or self.gs.phase != GAME_OVER:
+            return []
+        people = len(self.seats)
+        return [(s["name"], self.gs.tanks[i].score, people - 1, len(self.gs.tanks) - people)
+                for i, s in enumerate(self.seats)
+                if i not in self.quit and self.gs.tanks[i].score > 0]
+
     def overview(self, online):
         """What the admin page shows.  `online` holds the hashed keys now connected."""
         gs, waiting = self.gs, self.waiting()

@@ -765,6 +765,7 @@ $("name").oninput = () => {
   choices.name = $("name").value;
   save();
 };
+$("to-highscores").onclick = () => (location.href = `highscores${invitation && `#${invitation}`}`);
 $("create").onclick = () => connect({ type: "create", ...choices });
 function join(code) {
   const known = mine.find((g) => g.code === code);

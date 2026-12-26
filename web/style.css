@@ -120,3 +120,7 @@ blockquote { max-width: 640px; margin: 12px auto; color: var(--soft); } cite { d
 #games table { max-width: 1000px; } #games :is(th, td) { text-align: left; vertical-align: top; white-space: nowrap; }
 #games small { color: var(--soft); font-size: 13px; } #games .online { color: var(--mark); }
 #login button { flex: none; }
+
+#scores { flex: 1; overflow: auto; padding: 0 var(--r) calc(12px + var(--b)) var(--l); }
+#scores section { max-width: 720px; margin: 0 auto 20px; } #scores .note { text-align: center; }
+#scores table { max-width: none; } #scores :is(th, td) { white-space: nowrap; }

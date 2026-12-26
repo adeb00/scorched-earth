@@ -10,6 +10,7 @@ from .rooms import Room
 
 KEEP_SECONDS = 14 * 24 * 3600          # a started game nobody has touched
 KEEP_LOBBY_SECONDS = 2 * 24 * 3600     # a game that never started
+TOP = 10                               # highscores kept for each number of rounds
 KEEP_REPLAYS = 30                      # per game, for people who missed some turns
 
 
@@ -23,6 +24,33 @@ class Store:
             "CREATE TABLE IF NOT EXISTS players (key TEXT PRIMARY KEY, game INTEGER NOT NULL);"
             "CREATE TABLE IF NOT EXISTS replays (game INTEGER, n INTEGER, text TEXT NOT NULL,"
             " PRIMARY KEY (game, n));")
+
+        if not self._one("SELECT 1 FROM sqlite_master WHERE name = 'highscores'"):
+            with self.db:
+                self.db.execute("CREATE TABLE highscores (code TEXT, name TEXT, score INTEGER NOT NULL,"
+                                " rounds INTEGER NOT NULL, cash INTEGER NOT NULL, people INTEGER NOT NULL,"
+                                " computers INTEGER NOT NULL, time REAL NOT NULL, PRIMARY KEY (code, name))")
+                for room_id in self.recent():        # games that finished before there was a list
+                    _, used, room = self.look(room_id)
+                    if room:
+                        self._add_highscores(room, used)
+
+    def _add_highscores(self, room, now):
+        """Remember the scores of a finished game.  Doing it again changes nothing."""
+        rounds, cash = room.settings["rounds"], room.settings["cash"]
+        rows = [(room.code, name, score, rounds, cash, people, computers, now)
+                for name, score, people, computers in room.highscores()]
+        if rows:
+            self.db.executemany("INSERT OR IGNORE INTO highscores VALUES (?, ?, ?, ?, ?, ?, ?, ?)", rows)
+            self.db.execute("DELETE FROM highscores WHERE rounds = ? AND rowid NOT IN (SELECT rowid"
+                            " FROM highscores WHERE rounds = ? ORDER BY score DESC, time LIMIT ?)",
+                            (rounds, rounds, TOP))
+
+    def highscores(self):
+        """The best scores, shortest games first."""
+        columns = ("rounds", "name", "score", "cash", "people", "computers", "time")
+        return [dict(zip(columns, row)) for row in self.db.execute(
+            f"SELECT {', '.join(columns)} FROM highscores ORDER BY rounds, score DESC, time")]
 
     def _one(self, sql, *args):
         row = self.db.execute(sql, args).fetchone()
@@ -65,6 +93,7 @@ class Store:
         self.db.execute("DELETE FROM players WHERE game = ?", (room_id,))
         self.db.executemany("INSERT INTO players VALUES (?, ?)",
                             [(s["key"], room_id) for s in room.seats if s["key"]])
+        self._add_highscores(room, time.time())
 
     def load(self, room_id):
         """The room, or None if it has been deleted."""

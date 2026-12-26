@@ -16,7 +16,7 @@ from scorch.game import AIM, GAME_OVER, SHOP
 from scorch.turns import TurnError
 from server import app as server_app
 from server.rooms import COMPUTER_NAMES, MAX_NAME, TURN_SECONDS, Room
-from server.store import KEEP_LOBBY_SECONDS, KEEP_REPLAYS, KEEP_SECONDS, Store
+from server.store import KEEP_LOBBY_SECONDS, KEEP_REPLAYS, KEEP_SECONDS, TOP, Store
 
 NEW = {"type": "create", "name": "Ann", "icon": 3, "opponents": [6, 4], "rounds": 1,
        "cash": 50000}
@@ -487,6 +487,11 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
             games = (await (await self.admin()).json())["games"]
         self.assertEqual({g["code"]: g["state"] for g in games}, {code: "broken", lobby: "lobby"})
 
+    async def test_highscores_are_public(self):
+        self.assertEqual((await self.client.get("/highscores")).status, 200)
+        response = await self.client.get("/highscores.json")
+        self.assertEqual((response.status, await response.json()), (200, []))
+
     async def test_admin_needs_the_password(self):
         self.assertEqual((await self.client.get("/admin")).status, 200)      # the login form
         self.assertEqual((await self.admin()).status, 200)
@@ -515,7 +520,57 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await self.client.get(path)).status, 404, path)
 
 
+def finished(code, scores, rounds=1, left=(), cash=50000):
+    room = make_group(*scores, rounds=rounds, cash=cash, opponents=[0] * (len(scores) - 1) + [6])
+    room.code, room.gs.phase = code, GAME_OVER
+    for tank, score in zip(room.gs.tanks, [*scores.values(), 99999]):       # the computer wins
+        tank.score = score
+    for seat in room.seats:
+        seat["key"] += code                # keys are never the same in two games
+    for seat in left:
+        room.remove(seat)
+    return room
+
+
 class StoreTests(unittest.TestCase):
+    def names(self, store):
+        return [(s["rounds"], s["name"], s["score"]) for s in store.highscores()]
+
+    def test_highscores_are_for_people_who_finished(self):
+        store = Store(":memory:")
+        playing = make_group("Ann", "Bob")
+        playing.gs.tanks[0].score = 500
+        store.add(playing)
+        self.assertEqual(store.highscores(), [])
+        room = finished("AAAAA", {"Ann": 100, "Bob": 300, "Cy": 900, "Di": -5}, left=[2])
+        game = store.add(room)
+        store.save(game, room)                                  # is not counted twice
+        store.add(finished("BBBBB", {"Ann": 200, "Eve": 0}, rounds=3, cash=0))
+        expected = [(1, "Bob", 300), (1, "Ann", 100), (3, "Ann", 200)]
+        self.assertEqual(self.names(store), expected)
+        self.assertEqual([(s["cash"], s["people"], s["computers"]) for s in store.highscores()],
+                         [(50000, 3, 1), (50000, 3, 1), (0, 1, 1)])
+        store.delete(game)
+        self.assertEqual(self.names(store), expected)
+
+    def test_only_the_best_highscores_are_kept(self):
+        store = Store(":memory:")
+        for n in range(1, TOP + 4):
+            store.add(finished(f"CODE{n}", {"Ann": n}))
+        self.assertEqual([s["score"] for s in store.highscores()], list(range(TOP + 3, 3, -1)))
+
+    def test_games_finished_before_there_were_highscores_count(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = str(Path(folder) / "rooms.sqlite3")
+            store = Store(path)
+            store.add(finished("AAAAA", {"Ann": 100}))
+            with store.db:
+                store.db.execute("DROP TABLE highscores")
+            store.db.close()
+            store = Store(path)
+            self.assertEqual(self.names(store), [(1, "Ann", 100)])
+            store.db.close()
+
     def test_old_games_and_replays_are_deleted(self):
         store = Store(":memory:")
         lobby = store.add(Room.create(NEW, "a", "AAAAA"))

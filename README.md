@@ -102,6 +102,9 @@ python3 -m venv .venv
 Then open `http://<address of this computer>:8080` on a phone on the same Wi-Fi.
 Leave out `--host 0.0.0.0` to allow only this computer. Pygame is not needed.
 
+The best scores of people who finished a game are at `/highscores`, a top 10 for each number
+of rounds. Everybody who can open the game can see them, with the names players chose.
+
 To see all games on the server, start it with a password and open `/admin`:
 `ADMIN_PASSWORD=<password> .venv/bin/python -m server`.
 
