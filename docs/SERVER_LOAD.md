@@ -12,7 +12,7 @@ faster first, starting with falling dirt.
 On a cloud machine (2.3 GHz Xeon, Python 3.13), not on the live server. A script played
 about 8,200 turns directly through `server/rooms.py` and `server/store.py`, without
 network connections. People fired Baby Missiles with random aim. The games had 1 person
-with 1 computer, 3 people with 2 computers, and 1 person with 8 or 9 computers.
+with 1 computer, 3 people with 2 computers, and 1 person with 9 computers.
 
 Not tested: many people connected at once, the cost of the connections themselves, and
 people firing heavier weapons.
