@@ -680,6 +680,8 @@ function ranks({ rows, left, over, quote }) {
   const cells = (tag, ...texts) => texts.map((t) => make(tag, {}, t));
   const body = rows.map((r, i) => {
     const name = make("span", {}, make("i"), game.players[r.player].name + (r.player === game.you ? " (you)" : ""));
+    const { computer } = game.players[r.player];
+    if (computer) name.append(make("small", {}, art.computers[computer - 1]));
     name.firstChild.style.background = field.colour(status.tanks[r.player].color);
     return make("tr", {}, ...cells("td", `${i + 1}`, name, `${r.wins}`, r.score.toLocaleString("en-US"), money(r.cash)));
   });

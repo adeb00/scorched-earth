@@ -416,10 +416,13 @@ class Room:
     def snapshot(self, player):
         """Everything a phone needs to show the room from scratch."""
         gs = self.gs
+        # The type each computer was chosen as: an Unknown one stays unknown.
+        kinds = [HUMAN] * len(self.seats) + [kind for kind in self.opponents if kind != HUMAN]
         return {
             "type": "game", "code": self.code, "turn": self.turn, "you": player, "size": [gs.w, gs.h],
             "rounds": gs.cfg.MAXROUNDS, "picture": turns.full_picture(gs),
-            "players": [{"name": t.name, "icon": t.tank_icon, "human": i < len(self.seats)}
+            "players": [{"name": t.name, "icon": t.tank_icon, "human": i < len(self.seats),
+                         "computer": kinds[i]}
                         for i, t in enumerate(gs.tanks)],
         }
 

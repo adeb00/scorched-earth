@@ -100,7 +100,7 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 table { width: 100%; max-width: 640px; margin: 0 auto; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 th { color: var(--soft); font-size: 13px; text-align: right; } td { text-align: right; }
 th, td { padding: 6px 8px; border-bottom: 1px solid var(--line); }
-th:nth-child(2), td:nth-child(2) { text-align: left; } td i { display: inline-block; width: 12px; height: 12px; margin-right: 8px; border-radius: 2px; }
+th:nth-child(2), td:nth-child(2) { text-align: left; } td small { margin-left: 8px; color: var(--soft); } td i { display: inline-block; width: 12px; height: 12px; margin-right: 8px; border-radius: 2px; }
 blockquote { max-width: 640px; margin: 12px auto; color: var(--soft); } cite { display: block; }
 
 #sheet { position: fixed; margin: auto; width: min(760px, calc(100vw - var(--l) - var(--r))); max-height: 94dvh;
