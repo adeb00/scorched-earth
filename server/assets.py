@@ -2,7 +2,7 @@
 import json
 
 from scorch import palette, sprites, weapons
-from scorch.tank_icons import TANK_ICONS
+from scorch.tank_icons import TANK_ICONS, TANK_NAMES
 
 from . import rooms
 
@@ -53,9 +53,10 @@ def build():
         "digger": [[int(c) for c in row] for row in palette.digger_glow_rgb()],
         "diggerBase": palette.DIGGER_BAND_LO,
         "sky": {"SHADED": [list(palette.SKY_RAMP_TOP), list(palette.SKY_RAMP_BOTTOM)]},
-        "tanks": [{"strokes": d["strokes"], "turret": d["turret"], "barrel": d["word0"],
+        "tanks": [{"name": name, "strokes": d["strokes"], "turret": d["turret"], "barrel": d["word0"],
                    "mobile": wheels, "computerOnly": computer}
-                  for d, (wheels, computer) in zip(sprites.TANK_DESIGNS, TANK_ICONS)],
+                  for name, d, (wheels, computer)
+                  in zip(TANK_NAMES, sprites.TANK_DESIGNS, TANK_ICONS)],
         "items": [{"name": i.name, "bundle": i.bundle, "category": i.category,
                    "offensive": i.offensive,
                    "about": ABOUT.get(i.name) or ABOUT[i.category], "icon": _icon(i.idx)} for i in weapons.ITEMS],

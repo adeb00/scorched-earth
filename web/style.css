@@ -35,7 +35,7 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .columns section { min-width: 0; }
 .picks { display: flex; flex-wrap: wrap; gap: 6px; }
 .picks canvas { display: block; } .picks button { min-width: 44px; padding: 0 10px; }
-#tanks button { padding: 0 6px; }
+#tanks button { padding: 0 6px 4px; } #tanks canvas { margin: 0 auto; } #tanks small { display: block; font-size: 12px; }
 #setup .columns { grid-template-rows: 1fr max-content; row-gap: 0; }
 #credit { grid-column: 1 / -1; }
 #credit a { color: inherit; }
