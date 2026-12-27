@@ -704,7 +704,7 @@ function picks(id, options, chosen, label, choose, allowed = () => true) {
 }
 
 function tankPicture(i, colour) {
-  const canvas = make("canvas", { width: 44, height: 36, title: art.tanks[i].mobile ? "Can drive" : "Cannot drive" });
+  const canvas = make("canvas", { width: 44, height: 36, role: "img", ariaLabel: art.tanks[i].name });
   drawTank(canvas.getContext("2d"), art.tanks[i], 22, 32, 60, colour, 2.6);
   return canvas;
 }
@@ -713,12 +713,13 @@ function setup() {
   $("name").value = choices.name;
   $("name").maxLength = art.maxName;
   picks("tanks", art.tanks.flatMap((t, i) => (t.computerOnly ? [] : [i])), choices.icon,
-    (i) => make("span", {}, tankPicture(i, "#fc2828"), make("small", { textContent: art.tanks[i].name }),
-      art.tanks[i].mobile ? null : make("small", { className: "fixed", textContent: "Can't drive" })), (i) => {
+    (i) => tankPicture(i, "#fc2828"), (i) => {
       choices.icon = i;
       save();
       setup();
     });
+  const tank = art.tanks[choices.icon];
+  $("tank-about").textContent = `${tank.name}: ${tank.mobile ? "can drive if you buy fuel" : "can't drive"}`;
   invite(invitation);
   show("setup");
   listGames();
