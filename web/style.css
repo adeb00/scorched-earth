@@ -37,7 +37,8 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .picks canvas { display: block; } .picks button { min-width: 44px; padding: 0 10px; }
 #tanks button { padding: 0 6px; }
 #setup .columns { grid-template-rows: 1fr max-content; row-gap: 0; }
-#credit { grid-column: 1 / -1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#credit { grid-column: 1 / -1; }
+#credit a { color: inherit; }
 .choices { display: grid; gap: 8px; } .choices button { font-weight: 700; } .invited #to-join { order: -1; }
 :is(#join, #login) { width: min(420px, 100%); margin: 0 auto; padding: 8px var(--r) 0 var(--l); }
 .row { display: flex; gap: 6px; } #code { text-transform: uppercase; letter-spacing: .1em; height: 44px; font-size: 20px; }

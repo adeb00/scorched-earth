@@ -20,6 +20,17 @@ re-expresses it in Python so the game can run natively today.
 
 If you want the genuine article, seek out Wendell Hicken's original.
 
+## Credit: the Python port
+
+The Python port was created by **DigitalCyberSoft**:
+[DigitalCyberSoft/scorchedearth-python](https://github.com/DigitalCyberSoft/scorchedearth-python).
+They did the reverse-engineering, and wrote the game engine, the pygame version and the
+research notes in `port/`. This repository is based on their work, and nearly all of the
+engine in `scorch/` is still their code.
+
+Added here: the phone browser version with multiplayer (`web/` and `server/`), the turn and
+replay layer it runs on (`scorch/turns.py`), and various fixes and changes to the engine.
+
 ## What this port is
 
 A function-for-function reconstruction. The program flow, physics force model, damage
