@@ -31,6 +31,7 @@ COMPUTER_NAMES = (
 HUMAN = 0                                       # an opponent who still has to join
 HEAT = weapons.by_name("Heat Guidance").idx
 MAX_MOVE_STEPS = 20
+TALK_FRAMES = 110                               # how long a speech bubble stays, at 60 a second
 # Computer tanks can duel for hundreds of turns.  Once every person is out, they get
 # this many more; then the round ends and whoever is left has survived it.
 TURNS_WITHOUT_PEOPLE = 12
@@ -161,6 +162,7 @@ class Room:
         cfg = Config()
         cfg.MAXROUNDS, cfg.INITIAL_CASH = self.settings["rounds"], self.settings["cash"]
         cfg.USELESS_ITEMS = "OFF"
+        cfg.TALKING_TANKS, cfg.TALK_DELAY = "COMPUTERS", TALK_FRAMES
         players = [{"name": s["name"], "tank_icon": s["icon"]} for s in self.seats]
         taken = {s["name"].lower() for s in self.seats}
         # A separate generator, so that picking names does not change the game itself.

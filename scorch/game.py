@@ -64,6 +64,7 @@ SYNC_VOLLEY = "sync_volley"    # the volley is in flight (reuses _step_flight)
 SIM_LIVE = "sim_live"
 
 AI_TURN_DELAY = 0.6        # s, so AI turns are watchable
+TAUNT_PAUSE = 0.8            # seconds between a computer's attack line and its shot
 SHOT_STEPS_PER_FRAME = C.PHYSICS_SUBSTEPS   # physics substeps per rendered frame:
 #   _step_flight (integrate + collide + redraw, mirroring FUN_2a4a_0b1f's per-step
 #   body) runs this many fine PHYSICS_DT steps per 60fps frame, decoupling
@@ -162,6 +163,7 @@ class GameState:
         self._prev_shield_hp = {}       # to detect a shield collapsing to 0
         self.speech = None              # active tank speech bubble (talk)
         self._speech_frame = 0
+        self._taunted = False           # the computer up now has said its line
         self.live_sky = (cfg.SKY or "PLAIN").upper()  # resolved per round (hazard)
         # MASTER ANIMATION PRIMITIVE: the live, mutable DAC palette LUT the binary
         # rotated/re-ramped from its IRQ0 timer ISR (RECOVERED_INTERRUPT_ANIMATIONS
@@ -581,6 +583,7 @@ class GameState:
             self._end_round()
             return
         self.current_shooter = shooter
+        self._taunted = False
         sfx.play("turn", enabled=self.cfg.is_on("SOUND"))   # next-player tone (FUN_38b5_13c0)
         self._resolve_unknown_class(shooter)  # FUN_3014_10bd Unknown class re-roll
         if self.cfg.is_on("CHANGING_WIND"):  # FUN_323a_00f9 jitter, once per turn
@@ -723,9 +726,9 @@ class GameState:
                 and not t.has_ammo(t.selected_weapon)):
             t.selected_weapon = weapons.SLOT_BABY_MISSILE
         self.awaiting_human = False
-        _line = talk.maybe_attack_taunt(t, self.talk, self.rng)   # taunt before firing
-        if _line is not None:
-            talk.set_speech(self, t, _line, self.talk)
+        if not getattr(self, "_taunted", False):       # a computer has already spoken
+            self._taunt(t)
+        self._taunted = False
         sfx.play("fire", enabled=self.cfg.is_on("SOUND"))
 
         beh = weapon.behavior
@@ -789,6 +792,29 @@ class GameState:
         self._enter_firing()
         return spawned
 
+    def _taunt(self, t):
+        """Maybe say an attack line.  Returns True if there is something to read."""
+        line = talk.maybe_attack_taunt(t, self.talk, self.rng)
+        if line is not None:
+            talk.set_speech(self, t, line, self.talk)
+        return bool(line)
+
+    def _speak_first(self):
+        """Let the computer whose turn it is speak before it fires.
+
+        Returns True while the shot has to wait: for the bubble of somebody else
+        (such as the last words of a tank), and then for its own line."""
+        t = self.current_shooter
+        if getattr(self, "_taunted", False) or not talk.talks(t, self.talk):
+            return False
+        if self.speech is not None:
+            return True
+        self._taunted = True
+        if not self._taunt(t):
+            return False
+        self.timer = min(TAUNT_PAUSE, self.talk.delay * C.DT)
+        return True
+
     def _triple_fan_angles(self, t, slot):
         """Return the firing angle(s) for this shot: three fanned angles for the
         CPU-only triple-turret firing a Missile / Baby Missile (manual L347),
@@ -843,7 +869,10 @@ class GameState:
             if self.timer <= 0:
                 if self.current_shooter and self.current_shooter.ai_class != C.AI_HUMAN \
                         and not self.projectiles:
-                    self.fire()
+                    if not self.current_shooter.alive:
+                        self.phase = SETTLE         # lightning struck it before it could fire
+                    elif not self._speak_first():
+                        self.fire()
                 else:
                     self._begin_turn()
         elif self.phase == AIM:

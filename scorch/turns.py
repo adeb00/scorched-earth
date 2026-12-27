@@ -166,7 +166,7 @@ def play_turn(gs):
 
 
 def _effects_fading(gs):
-    return bool(gs.flashes or gs.active_bolts or gs._digger_cycle)
+    return bool(gs.flashes or gs.active_bolts or gs._digger_cycle or gs.speech)
 
 
 def _record_sounds(action):

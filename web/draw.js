@@ -211,7 +211,7 @@ export class Field {
         if (hits === this.hits || !this.hits[i]) this.damage(hit, pic.tanks[i], pic.speech?.tank === i);
       });
     }
-    if (pic.speech) this.label(pic.speech.text, pic.tanks[pic.speech.tank], 46, "#fff");
+    if (pic.speech) this.bubble(pic.speech.text, pic.tanks[pic.speech.tank]);
   }
 
   wash(level) {
@@ -254,7 +254,7 @@ export class Field {
     const age = (performance.now() - at) / HIT_TIME;
     if (age > 1) return;
     this.ctx.globalAlpha = Math.min(1, (1 - age) * 3);
-    const up = 34 + (talking ? 32 : 16) / this.scale + 14 * age;
+    const up = 34 + (talking ? 42 : 16) / this.scale + 14 * age;
     const text = Math.round(health || shield);
     this.label(`−${text}`, tank, up, health ? "#ff8a70" : "#78c8ff", 17);
     this.ctx.globalAlpha = 1;
@@ -273,6 +273,24 @@ export class Field {
     ctx.strokeText(text, x, y);
     ctx.fillStyle = colour;
     ctx.fillText(text, x, y);
+  }
+
+  // What a tank says: a white box above its name, or below the tank if there is no room.
+  bubble(text, tank) {
+    const { ctx } = this;
+    const unit = 1 / this.scale;
+    ctx.font = `600 ${13 * unit}px ui-monospace, Menlo, Consolas, monospace`;
+    ctx.textAlign = "center";
+    const w = ctx.measureText(text).width + 14 * unit, h = 21 * unit;
+    const x = Math.min(this.w - w - 2, Math.max(2, tank.x - w / 2));
+    let y = tank.y - (tank.alive ? 32 + 14 * unit : 12) - h;
+    if (y < this.clear - 11 * unit) y = tank.y + 8;
+    ctx.fillStyle = "#000";
+    ctx.fillRect(x - 2 * unit, y - 2 * unit, w + 4 * unit, h + 4 * unit);
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(x, y, w, h);
+    ctx.fillStyle = "#000";
+    ctx.fillText(text, x + w / 2, y + 15 * unit);
   }
 
   tank(t, i, aim) {

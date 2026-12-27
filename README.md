@@ -13,8 +13,9 @@ Wendell Hicken. All rights to Scorched Earth, including its name, artwork, sound
 original source code, belong to him. His site is `whicken.com`.
 
 This project is an independent, non-commercial tribute. It is **not affiliated with,
-endorsed by, or supported by Wendell Hicken**. It contains none of the original
-game's code, sprites, sound files, or data; it reimplements the game's behavior from
+endorsed by, or supported by Wendell Hicken**. Apart from the lines that the tanks say
+(`scorch/talk1.cfg` and `scorch/talk2.cfg`, copied from v1.5), it contains none of the
+original game's code, sprites, sound files, or data; it reimplements the game's behavior from
 analysis of how the original works. The game design is entirely his. This port only
 re-expresses it in Python so the game can run natively today.
 
@@ -89,6 +90,10 @@ does the same.
 Play with friends and the computer in a browser, on a phone held sideways. One person
 makes a game, chooses the opponents (human or computer), and shares its link or code; the others
 join from their own phones. The game can start once everyone has joined.
+
+Computer players say something before every shot and when they are destroyed, with the
+lines of the original game. To change them, edit `scorch/talk1.cfg` (attack) and
+`scorch/talk2.cfg` (last words), one line each.
 
 Lining up a shot, with the weapon, angle and power at the top:
 

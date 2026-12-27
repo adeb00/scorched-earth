@@ -85,7 +85,31 @@ class TurnTests(unittest.TestCase):
         self.check_saving(2, SKY="STORMY")
 
     def test_saving_with_talking_tanks_and_changing_wind(self):
-        self.check_saving(3, TALKING_TANKS="ON", CHANGING_WIND="ON")
+        self.check_saving(3, TALKING_TANKS="ALL", CHANGING_WIND="ON")
+
+    def test_computers_speak_before_they_fire_and_when_they_die(self):
+        gs = make_game(3, humans=1, ais=4, TALKING_TANKS="COMPUTERS", TALK_DELAY=110)
+        attack, die = set(gs.talk.attack), set(gs.talk.die)
+        self.assertEqual((len(gs.talk.attack), len(gs.talk.die)), (54, 60))
+        shots = deaths = 0
+        for gs, replay in play(3, humans=1, ais=4, rounds=1, TALKING_TANKS="COMPUTERS", TALK_DELAY=110):
+            pic, said = dict(replay["start"]), {}
+            for frame in replay["frames"]:
+                before = pic["phase"]
+                pic.update(frame)
+                if pic["speech"]:
+                    said.setdefault(pic["speech"]["tank"], set()).add(pic["speech"]["text"])
+                if before == "turn_start" and pic["phase"] == "firing":
+                    self.assertTrue(said[pic["shooter"]] & attack)     # before the shot
+                    shots += 1
+            self.assertNotIn(0, said)                                   # people stay silent
+            for i, (old, new) in enumerate(zip(replay["start"]["tanks"], pic["tanks"])):
+                if i and old["alive"] and not new["alive"] and said.get(i, set()) & die:
+                    deaths += 1
+            if gs.phase == AIM:
+                self.assertIsNone(pic["speech"])                       # nothing stays on screen
+        self.assertGreater(shots, 5)
+        self.assertGreater(deaths, 0)
 
     def test_games_do_not_affect_each_other(self):
         alone = [fingerprint(*x) for x in play(4)]

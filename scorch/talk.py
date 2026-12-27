@@ -184,16 +184,18 @@ def load_from_config(cfg, base_dir):
     `base_dir` (the directory the talk files ship in, e.g. the 1.5/ data dir),
     then load.  Filenames in the cfg are bare ("talk1.cfg"); the engine opens
     them relative to the game data directory, case-insensitively (see _resolve).
+    A file that is not there comes from the copy of the v1.5 files in this package.
     """
-    ap = _resolve(base_dir, cfg.ATTACK_COMMENTS)
-    dp = _resolve(base_dir, cfg.DIE_COMMENTS)
-    return load(ap, dp, cfg)
+    def find(name):
+        path = _resolve(base_dir, name)
+        return path if os.path.exists(path) else _resolve(os.path.dirname(__file__), name)
+    return load(find(cfg.ATTACK_COMMENTS), find(cfg.DIE_COMMENTS), cfg)
 
 
 # ---------------------------------------------------------------------------
 # Gate + draws
 # ---------------------------------------------------------------------------
-def _talks(tank, cfg):
+def talks(tank, cfg):
     """TALKING_TANKS gate (catalog 06:76).  OFF -> never; COMPUTERS -> AI tanks
     only (ai_class != AI_HUMAN); ALL -> every tank."""
     mode = cfg.talking
@@ -223,7 +225,7 @@ def maybe_attack_taunt(tank, cfg, rng=None):
     roll that shows no bubble) -- distinct from None (did not talk).
     """
     rng = rng or global_rng
-    if not _talks(tank, cfg):
+    if not talks(tank, cfg):
         return None
     if rng.pick(100) >= cfg.probability:           # roll 0..99 < TALK_PROBABILITY
         return None
@@ -245,7 +247,7 @@ def die_taunt(tank, cfg, rng=None):
     unported on BOTH paths -- a separate lower-severity gap.)
     """
     rng = rng or global_rng
-    if not _talks(tank, cfg):
+    if not talks(tank, cfg):
         return None
     if rng.pick(100) >= cfg.probability:           # FUN_2144_04bd.c:13 shared roll
         return None
