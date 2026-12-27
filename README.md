@@ -45,6 +45,9 @@ analysis (decompiles and byte reads). Nothing in this repository runs the DOS pr
 
 ## Screenshots
 
+These show the desktop version. For the phone version, see
+[Playing in a phone browser](#playing-in-a-phone-browser).
+
 The title screen:
 
 ![Main menu](screenshots/menu.png)
@@ -103,6 +106,24 @@ does the same.
 Play with friends and the computer in a browser, on a phone held sideways. One person
 makes a game, chooses the opponents (human or computer), and shares its link or code; the others
 join from their own phones. The game can start once everyone has joined.
+
+Lining up a shot, with the weapon, angle and power at the top:
+
+![Aiming on a phone](screenshots/phone_aiming.png)
+
+A Death's Head blowing a hole in the mountain:
+
+![Death's Head explosions](screenshots/phone_deaths_head.png)
+
+Napalm pouring down inside a cave:
+
+![Napalm in a cave](screenshots/phone_napalm.png)
+
+The weapons shop:
+
+![Weapons shop on a phone](screenshots/phone_shop.png)
+
+To start the server:
 
 ```
 python3 -m venv .venv
