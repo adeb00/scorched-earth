@@ -45,26 +45,9 @@ analysis (decompiles and byte reads). Nothing in this repository runs the DOS pr
 
 ## Screenshots
 
-These show the desktop version. For the phone version, see
-[Playing in a phone browser](#playing-in-a-phone-browser).
-
-The title screen:
-
-![Main menu](screenshots/menu.png)
-
-A round in progress, with destructible terrain, two tanks, the wind indicator, and the HUD:
-
-![Gameplay](screenshots/gameplay.png)
-
-The between-rounds weapons shop:
-
-![Weapons shop](screenshots/shop.png)
-
-End-of-round rankings, and the game-over screen with one of the original's war quotes:
-
-![Round rankings](screenshots/rankings.png)
-
-![Game over](screenshots/game_over.png)
+For the phone version, see [Playing in a phone browser](#playing-in-a-phone-browser).
+Screenshots of the desktop version are in
+[DigitalCyberSoft's repository](https://github.com/DigitalCyberSoft/scorchedearth-python#screenshots).
 
 ## Requirements
 
