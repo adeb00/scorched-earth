@@ -147,6 +147,8 @@ def play_turn(gs):
             if patch:
                 frame["land"] = patch
                 grid = gs.terrain.grid.copy()
+            if gs.lightning_hits:
+                frame["lightning"] = _plain(gs.lightning_hits)
             if sounds:
                 frame["sounds"] = sounds
                 sounds = []

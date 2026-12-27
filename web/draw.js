@@ -66,6 +66,7 @@ export class Field {
     [this.w, this.h] = game.size;
     for (const c of [this.land, this.sky]) [c.width, c.height] = game.size;
     this.hits = [];
+    this.struck = [];                // the part of `hits` that lightning did
     this.earlier = [];               // still fading after the shot before
     this.lastShot = null;            // {angle, power, round} of your shot before
     this.dragging = false;           // a finger is moving the aim line
@@ -82,15 +83,17 @@ export class Field {
     this.paintSky();
   }
 
-  // Returns true when a shot did damage in this frame.
+  // Returns true when a shot or lightning did damage in this frame.
   step(frame) {
-    const { tanks, phase, shooter } = this.pic;
+    const { tanks, phase } = this.pic;
     const flying = (p) => p === "firing" || p === "settle";
     Object.assign(this.pic, frame);
     const shooting = flying(phase) || flying(this.pic.phase);
-    // The last damage can come in the frame that already gives the turn to the next player.
-    this.hitBy = flying(phase) ? shooter : this.pic.shooter;
-    const hurt = !!frame.tanks && shooting && this.hurt(tanks, frame.tanks);
+    // The last damage can come in the frame that already gives the turn to the next player,
+    // and lightning can strike in that same frame.
+    if (this.pic.phase === "firing") this.hitBy = this.pic.shooter;
+    const { lightning } = frame;
+    const hurt = !!frame.tanks && (shooting || !!lightning) && this.hurt(tanks, frame.tanks, lightning);
     if (frame.land) this.paintLand(frame.land);
     if (frame.sky) this.paintSky();
     this.trail.push(this.pic.shots);
@@ -101,11 +104,17 @@ export class Field {
   newShot() {
     this.earlier = this.hits;
     this.hits = [];
+    this.struck = [];
   }
 
   // Adds up what every tank lost: hits[player] = {health, shield, dead, at}.
-  hurt(before, after) {
+  // `lightning` lists what it did in this frame: [player, health, shield].
+  hurt(before, after, lightning = []) {
     let any = false;
+    for (const [i, health, shield] of lightning) {
+      const hit = this.struck[i] || { health: 0, shield: 0 };
+      this.struck[i] = { health: hit.health + health, shield: hit.shield + shield, dead: !after[i].alive };
+    }
     after.forEach((t, i) => {
       const health = Math.max(0, before[i].health - t.health);
       const shield = Math.max(0, before[i].shield_hp - t.shield_hp);

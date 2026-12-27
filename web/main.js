@@ -198,11 +198,21 @@ function tick(now) {
 let reportedUntil = 0;                // when the message about the last damage is gone
 let resultsTimer;
 // Tells what the shot has done so far; it adds up while napalm burns or a tank falls.
+// What lightning did is told apart from it.
 function report() {
-  const shooter = field.hitBy;
-  if (shooter == null) return;
-  const whose = shooter === game.you ? "Your shot" : `${game.players[shooter].name}'s shot`;
-  const list = field.hits.map((hit, i) => ({ ...hit, i, total: Math.round(hit.health + hit.shield) }))
+  const shooter = field.hitBy, { hits, struck } = field;
+  const shot = hits.map((hit, i) => struck[i] ? { health: hit.health - struck[i].health,
+    shield: hit.shield - struck[i].shield, dead: hit.dead && !struck[i].dead } : hit);
+  const whose = shooter === game.you ? "Your shot" : `${game.players[shooter]?.name}'s shot`;
+  const texts = [shooter != null && damageText(whose, shot, shooter), damageText("Lightning", struck)].filter(Boolean);
+  if (!texts.length) return;
+  toast(texts.join(". "));
+  reportedUntil = performance.now() + TOAST_TIME;
+}
+
+// "Your shot: 40 damage to Bob, 12 to yourself", or "" without damage.
+function damageText(cause, hits, shooter) {
+  const list = hits.map((hit, i) => ({ ...hit, i, total: Math.round(hit.health + hit.shield) }))
     .filter((hit) => hit.total).sort((a, b) => b.total - a.total);
   const parts = list.slice(0, 3).map(({ i, health, shield, dead, total }, n) => {
     const me = i === game.you, self = i === shooter;
@@ -212,8 +222,7 @@ function report() {
     return `${total}${n ? "" : " damage"} to ${target}${note}`;
   });
   if (list.length > 3) parts.push(`${list.length - 3} more hit`);
-  toast(`${whose}: ${parts.join(", ")}`);
-  reportedUntil = performance.now() + TOAST_TIME;
+  return parts.length ? `${cause}: ${parts.join(", ")}` : "";
 }
 
 function watched(turn) {

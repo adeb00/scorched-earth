@@ -10,10 +10,11 @@ import sys
 import unittest
 import zlib
 from pathlib import Path
+from unittest import mock
 
 import numpy as np
 
-from scorch import ai, constants as C, napalm, turns, weapons
+from scorch import ai, constants as C, hazard, napalm, turns, weapons
 from scorch.config import Config
 from scorch.game import AIM, GAME_OVER, ROUND_END, SHOP
 
@@ -83,6 +84,40 @@ class TurnTests(unittest.TestCase):
 
     def test_saving_with_lightning(self):
         self.check_saving(2, SKY="STORMY")
+
+    def test_lightning_damage_is_told_apart_from_the_shot(self):
+        gs = make_game(5, humans=3, ais=0, SKY="STORMY", HOSTILE_ENVIRONMENT="ON", MAX_WIND=0)
+        gs.begin_next_round()
+        turns.play_turn(gs)
+        for x in range(960):
+            gs.terrain.grid[x, :300], gs.terrain.grid[x, 300:] = 0, 0x60
+        me = gs.current_shooter
+        up = gs.tanks[gs.firing_order[gs.fire_index]]
+        near = next(t for t in gs.tanks if t not in (me, up))
+        for tank, x in ((me, 100), (up, 600), (near, 604)):
+            tank.x, tank.y, tank.health, tank.shield_hp = x, 299, 100, 0
+        up.health = 5
+        def strike(state):                         # hits the next player at the start of the turn
+            if state.current_shooter is up:
+                hazard._strike_damage(state, up.x, up.y - 4)
+        with mock.patch.object(hazard, "maybe_strike", strike):
+            turns.take_shot(gs, me.player_index, 90, 100, 0)       # falls back on the shooter
+            replay = turns.play_turn(gs)
+        self.assertFalse(up.alive)
+        told, lost = {}, {}
+        tanks = replay["start"]["tanks"]
+        for frame in replay["frames"]:
+            for i, health, shield in frame.get("lightning", []):
+                told[i] = told.get(i, 0) + health + shield
+            after = frame.get("tanks", tanks)
+            for i, (a, b) in enumerate(zip(tanks, after)):
+                lost[i] = lost.get(i, 0) + a["health"] - b["health"]
+            tanks = after
+        self.assertGreater(lost[me.player_index], 0)
+        self.assertNotIn(me.player_index, told)
+        self.assertEqual(told[up.player_index], 5)
+        self.assertGreater(lost[near.player_index], 0)              # the tank that died blew up
+        self.assertEqual(told[near.player_index], lost[near.player_index])
 
     def test_saving_with_talking_tanks_and_changing_wind(self):
         self.check_saving(3, TALKING_TANKS="ALL", CHANGING_WIND="ON")
