@@ -250,6 +250,9 @@ class TurnTests(unittest.TestCase):
                 self.assertEqual(digging, tunnels)
                 blasts = {(e["x"], e["y"]) for f in replay["frames"] for e in f.get("explosions", [])}
                 self.assertGreaterEqual(len(blasts), tunnels - 2)
+                health = next(t.health for t in rest if t.x == 560)
+                if name != "Sandhog":                   # how far the tank falls decides that one
+                    self.assertEqual(health > 0, name == "Baby Sandhog", (name, health))
             gs, me, rest, _ = self.fire(name, 45, 400, others=(900,))      # nobody near
             self.assertEqual([t.health for t in gs.tanks], [100, 100])
 

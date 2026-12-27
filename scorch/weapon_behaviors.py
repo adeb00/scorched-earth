@@ -479,7 +479,9 @@ def _resolve_roller(state, proj):
 #                    tunnels, length and half the width in pixels
 TUNNELS = {"Baby Digger": (3, 50, 3), "Digger": (5, 80, 4), "Heavy Digger": (8, 120, 5),
            "Baby Sandhog": (3, 60, 3), "Sandhog": (5, 90, 3), "Heavy Sandhog": (8, 130, 3)}
-SANDHOG_RANGE = 150                          # how far away it notices a tank
+# Balance, not recovered: the manual gives no damage or range for Sandhogs.
+SANDHOG_RANGE = 60                           # how far away it notices a tank
+SANDHOG_CHARGE = 25                          # most damage one warhead does; the fall adds to it
 SANDHOG_TURN = math.radians(7)               # sharpest turn per pixel
 
 
@@ -543,7 +545,7 @@ def _end_tunnel(state, proj):
         state.current_weapon = proj.weapon   # sizes the blast of a tank it destroys
         r = eff_radius(state, proj.weapon)
         sfx.play("explosion", size=r, enabled=state.cfg.is_on("SOUND"))
-        damage.explode(state, int(proj.px), int(proj.py), r)
+        damage.explode(state, int(proj.px), int(proj.py), r, most=SANDHOG_CHARGE)
     return False
 
 

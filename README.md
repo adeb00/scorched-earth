@@ -125,7 +125,8 @@ To see all games on the server, start it with a password and open `/admin`:
 
 To play over the internet, see [docs/HOSTING.md](docs/HOSTING.md). To update the server, see
 [docs/DEPLOYING.md](docs/DEPLOYING.md). The plan and design
-are in [docs/PLAN.md](docs/PLAN.md).
+are in [docs/PLAN.md](docs/PLAN.md). Every weapon and its numbers are in
+[docs/WEAPONS.md](docs/WEAPONS.md).
 
 ## Controls
 
