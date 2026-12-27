@@ -25,28 +25,24 @@ without a display."""
 # VISUAL wheel band (color-7 tread row in the recovered strokes,
 # sprites.tank_design_wheels): designs 2,3,4,5,6 draw wheels; 0,1 do not.
 #
-# MOBILITY NOTE / OPEN: the (has_wheels) column below is the OLD reconstructed
-# guess (wheel-less = {2,5}) and does NOT match the recovered visual wheel set
-# ({0,1} lack the tread band).  game.py:151 reads tank_icon_mobile() -> this
-# table for Tank.mobile, so changing it changes movement.  The binary's
-# index->mobility link is NOT traced (the manual's "no wheels => immobile" is a
-# DOC claim, not a byte-proven mapping), so the runtime values are left as-is to
-# avoid an unproven gameplay change; the orchestrator should reconcile mobility
-# against the real per-tank mobility field, not the icon's tread pixels.  Only
+# MOBILITY: the (has_wheels) column below follows that wheel band, because the
+# manual says only tanks with treads can move and a wheel-less icon is a fixed
+# emplacement (SCORCH.DOC:L335-340, L1430).  The binary's own index->mobility link
+# is NOT traced, so this rests on the manual and the recovered art.
+#
 # "humans cannot use idx6" is byte-proven (FUN_3014_00d2.c:82-83).  idx6
 # (DAT_5f38_67ae-1) is the CPU+registered-only design (FUN_3014_14cb.c:70-72);
 # its recovered strokes show ONE stepped turret, NOT three barrels.
 #
 # TANK_ICONS keeps (has_wheels, computer_only) for game.py.
 TANK_ICONS = [
-    # (has_wheels, computer_only).  has_wheels = MOBILITY guess (see note above),
-    # NOT the recovered visual tread set; sprites.tank_design_wheels is the visual.
-    (True,  False),   # 0 domed gun / howitzer
-    (True,  False),   # 1 flat-topped tank
-    (False, False),   # 2 wheeled artillery (mobility guess: fixed)
-    (True,  False),   # 3 wheeled tank (DEFAULT appearance seed; mobile)
+    # (has_wheels, computer_only)
+    (False, False),   # 0 domed gun / howitzer (fixed)
+    (False, False),   # 1 flat-topped emplacement (fixed)
+    (True,  False),   # 2 wheeled artillery
+    (True,  False),   # 3 wheeled tank (DEFAULT appearance seed)
     (True,  False),   # 4 wheeled tank, wide turret
-    (False, False),   # 5 compact tank (mobility guess: fixed)
+    (True,  False),   # 5 compact wheeled gun
     (True,  True),    # 6 single stepped-turret tank (Computer-only; NOT 3 barrels)
 ]
 NUM_TANK_ICONS = len(TANK_ICONS)
@@ -61,7 +57,7 @@ NUM_APPEARANCE_ICONS = 7
 
 def tank_icon_mobile(icon_index):
     """True if the design has wheels/treads (can buy/use fuel and move).
-    Fixed emplacements (no wheels) are immobile (SCORCH.DOC:L336-340).  Defers to
+    Fixed emplacements (no wheels) are immobile (SCORCH.DOC:L336-340).  Matches
     the recovered per-design wheel flag (sprites.tank_design_wheels)."""
     if 0 <= icon_index < NUM_TANK_ICONS:
         return TANK_ICONS[icon_index][0]

@@ -759,7 +759,7 @@ def _buy_moron(state, tank):
     for _ in range(10):                              # up to 10 roulette picks
         cands, wts = [], []
         for slot, wt in weapons.MORON_WEIGHTS.items():
-            if econ.available[slot] and tank.cash >= econ.price[slot] and wt > 0:
+            if wt > 0 and econ.can_buy(tank, slot):
                 cands.append(slot)
                 wts.append(wt)
         if not cands:

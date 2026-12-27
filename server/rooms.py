@@ -453,12 +453,12 @@ class Room:
         for slot, item in enumerate(weapons.ITEMS):
             if slot == weapons.SLOT_AUTO_DEFENSE:      # does nothing in turn-based play
                 continue
-            if not eco.available[slot] and not tank.inventory[slot]:
+            usable = eco.available[slot] and (tank.mobile or slot != weapons.SLOT_FUEL)
+            if not usable and not tank.inventory[slot]:
                 continue
             sold = min(item.bundle, tank.inventory[slot])
             rows.append({"item": slot, "price": int(eco.price[slot]),
-                         "buy": bool(eco.available[slot] and tank.cash >= eco.price[slot]
-                                     and tank.inventory[slot] < C.INVENTORY_CAP),
+                         "buy": eco.can_buy(tank, slot),
                          "sell": 0 if slot == weapons.SLOT_BABY_MISSILE else
                          round(eco.price[slot] * sold * rate / item.bundle)})
         return rows

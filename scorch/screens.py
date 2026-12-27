@@ -1442,12 +1442,8 @@ class ShopScreen(Screen):
         self.scroll = max(0, min(self._max_scroll(), self.scroll))
 
     def _affordable(self, slot):
-        """True iff the tank can buy this row now (price <= cash AND arms-gated
-        in AND below the 99 cap).  Mirrors the economy.buy gate (economy.py:
-        41-52)."""
-        return (self.econ.available[slot]
-                and self.tank.cash >= self.econ.price[slot]
-                and self.tank.inventory[slot] < C.INVENTORY_CAP)
+        """True iff the tank can buy this row now."""
+        return self.econ.can_buy(self.tank, slot)
 
     # -- helpers ------------------------------------------------------------
     def _selected_slot(self):

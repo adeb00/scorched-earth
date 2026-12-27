@@ -40,15 +40,17 @@ class Economy:
         return self.price[slot] / bundle
 
     # ---- BUY (FUN_1dbc_0364) ----
+    def can_buy(self, tank, slot):
+        """In stock, affordable, below the cap, and usable: a tank without wheels
+        cannot buy fuel (SCORCH.DOC:L335-340)."""
+        return bool(self.available[slot] and tank.cash >= self.price[slot]
+                    and tank.inventory[slot] < C.INVENTORY_CAP
+                    and (tank.mobile or slot != weapons.SLOT_FUEL))
+
     def buy(self, tank, slot):
-        if not self.available[slot]:
+        if not self.can_buy(tank, slot):
             return False
-        if tank.inventory[slot] >= C.INVENTORY_CAP:
-            return False
-        cost = self.price[slot]
-        if tank.cash < cost:
-            return False
-        tank.cash -= cost
+        tank.cash -= self.price[slot]
         self.demand_tally[slot] += 1                        # bump demand (not price)
         if slot == weapons.SLOT_PARACHUTE and tank.inventory[slot] == 0:
             tank.parachute_deployed = True      # switched off when the last one was used

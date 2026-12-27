@@ -713,7 +713,8 @@ function setup() {
   $("name").value = choices.name;
   $("name").maxLength = art.maxName;
   picks("tanks", art.tanks.flatMap((t, i) => (t.computerOnly ? [] : [i])), choices.icon,
-    (i) => make("span", {}, tankPicture(i, "#fc2828"), make("small", { textContent: art.tanks[i].name })), (i) => {
+    (i) => make("span", {}, tankPicture(i, "#fc2828"), make("small", { textContent: art.tanks[i].name }),
+      art.tanks[i].mobile ? null : make("small", { className: "fixed", textContent: "Can't drive" })), (i) => {
       choices.icon = i;
       save();
       setup();

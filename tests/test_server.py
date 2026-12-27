@@ -11,8 +11,9 @@ from unittest import mock
 from aiohttp import BasicAuth
 from aiohttp.test_utils import TestClient, TestServer
 
-from scorch import weapons
+from scorch import movement, sprites, weapons
 from scorch.game import AIM, GAME_OVER, SHOP
+from scorch.tank_icons import tank_icon_mobile
 from scorch.turns import TurnError
 from server import app as server_app
 from server.rooms import COMPUTER_NAMES, MAX_NAME, TURN_SECONDS, Room
@@ -134,6 +135,21 @@ class RoomTests(unittest.TestCase):
         room.handle(0, {"type": "gear", "do": "target", "player": 1})
         room.handle(0, {"type": "fire", "angle": 45, "power": 500, "weapon": 0})
         self.assertEqual((me.inventory[lazy], me.selected_guidance), (0, None))
+
+    def test_only_tanks_with_wheels_drive_and_buy_fuel(self):
+        fuel = weapons.SLOT_FUEL
+        for icon in range(6):
+            room = make_room()
+            me = room.gs.tanks[0]
+            wheels = sprites.tank_design_wheels(icon)
+            self.assertEqual(tank_icon_mobile(icon), wheels)
+            me.mobile, me.cash = tank_icon_mobile(icon), 10 ** 6
+            me.inventory[fuel] = 0
+            self.assertEqual(fuel in [row["item"] for row in room._shop(me)], wheels)
+            self.assertEqual(room.gs.economy.buy(me, fuel), wheels)
+            self.assertEqual(me.cash < 10 ** 6, wheels)
+            me.inventory[fuel] = 1
+            self.assertEqual(movement.can_move(me), wheels)
 
     def test_moving_and_retreating(self):
         room = make_room()
