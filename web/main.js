@@ -858,14 +858,24 @@ function fill() {
   if (full) document.documentElement.style.setProperty("--full", `${high}px`);
   else document.documentElement.style.removeProperty("--full");
 }
+// Which side an iPhone's camera is on.  Elsewhere the safe areas are left as they are.
+function findCamera() {
+  const angle = navigator.standalone === undefined ? undefined : screen.orientation?.angle ?? window.orientation;
+  const side = { 90: "left", 270: "right", "-90": "right" }[angle];
+  if (side) document.documentElement.dataset.camera = side;
+  else delete document.documentElement.dataset.camera;
+}
 function fit() {
   fill();
+  findCamera();
   field.fit();
   if (aim && !$("battle").hidden) placeFire();
 }
 addEventListener("resize", fit);
+addEventListener("orientationchange", fit);  // Turning the phone end for end resizes nothing.
 new ResizeObserver(fit).observe($("field"));
 fill();
+findCamera();
 for (const kind of ["pointerup", "click", "keydown"]) addEventListener(kind, wakeSound);
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden && socket?.readyState === WebSocket.CLOSED && game) connect(hello);
