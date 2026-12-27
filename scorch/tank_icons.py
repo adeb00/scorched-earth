@@ -50,6 +50,8 @@ TANK_ICONS = [
     (True,  True),    # 6 single stepped-turret tank (Computer-only; NOT 3 barrels)
 ]
 NUM_TANK_ICONS = len(TANK_ICONS)
+# Display names for the designs above, in the same order.  Not from the original.
+TANK_NAMES = ("Dome", "Bunker", "Flatbed", "Heavy", "Panzer", "Scout", "Triple")
 # The triple-turret design index (game.py:632 keys the 3-shot CPU fan on this).
 # RE: index 6 == DAT_5f38_67ae-1 (FUN_3014_14cb.c:70-72; fan FUN_2a4a_02f2.c:91).
 TANK_ICON_CPU_ONLY = NUM_TANK_ICONS - 1
