@@ -35,7 +35,7 @@ import os
 import numpy as np
 
 from . import constants as C
-from . import physics, weapon_behaviors as wb, damage, ai, scoring
+from . import physics, weapon_behaviors as wb, damage, ai, guidance, scoring
 from .terrain import Terrain
 from .economy import Economy
 from .objects import Tank
@@ -767,9 +767,13 @@ class GameState:
         # fires THREE Missiles / Baby Missiles at once, fanned a few degrees apart.
         # Any other icon, or any other weapon, fires a single shell.
         angles = self._triple_fan_angles(t, slot)
+        power = None                        # the tank's own, unless Ballistic works it out
+        if t.selected_guidance == weapons.SLOT_BALLISTIC \
+                and weapon.behavior not in guidance._IGNORES_GUIDANCE:
+            power = guidance.solve_ballistic_power(self, t, weapon)
         spawned = []
         for ang in angles:
-            proj = physics.launch(t, self.cfg, weapon, angle=ang)
+            proj = physics.launch(t, self.cfg, weapon, angle=ang, power=power)
             if t.contact_trigger:
                 # detonate on first contact, disabling tunnelling for this shot
                 # (catalog 02 s.15 / DOC L1436); MIRV children inherit it below.
@@ -1256,6 +1260,9 @@ class GameState:
             hit = self._check_collision(proj)
             if hit:
                 self._resolve_hit(proj, hit)
+            elif proj.guidance and proj.guidance.get("arrived"):
+                proj.contact = True               # Lazy Boy: goes off at the chosen point
+                self._resolve_hit(proj, ("terrain", None, proj.sx, proj.sy))
         # flush completed traced paths into the persistent layer (TRACE-ON only):
         # a path on a now-inactive projectile would otherwise vanish when the
         # projectile is dropped, but the binary's framebuffer trail survives impact.
@@ -1420,13 +1427,18 @@ class GameState:
             in_ring_now = True
             if latched:                                 # already bounced this entry
                 continue
+            harmless = proj.weapon.behavior in wb.HARMLESS
+            if harmless and proj.state.get("force_bounced"):
+                continue                    # it cannot wear the shield down: bounce once
+            proj.state["force_bounced"] = True
             # the reflection NORMAL uses the tank base centre +0xe/+0x10 (x, base y),
-            # which the bytes use, not the drawn-ring pivot.  Engine frame
-            # (FUN_2a4a_2487.c:24-25): ndx = hit_x - tank_x, ndy = tank_y - hit_y.
+            # which the bytes use, not the drawn-ring pivot.
+            # (FUN_2a4a_2487.c:24-25): ndx = hit_x - tank_x, ndy = tank_y - hit_y, so
+            # up is positive, as it is for the velocity (FUN_2a4a_02f2.c:63).
             ndx = float(proj.sx - t.x)
             ndy = float(t.y - proj.sy)
             ev_x = proj.vx
-            ev_y = -proj.vy                # engine vy is screen-down; port vy is up
+            ev_y = proj.vy
             # sign-test early-out (:27-75): skip when the shell is already departing
             # on both axes (sign(ndx)==sign(evx) and sign(ndy)==sign(evy)).
             if _sgn(ndx) == _sgn(ev_x) and _sgn(ndy) == _sgn(ev_y):
@@ -1450,8 +1462,10 @@ class GameState:
             nevx = (-cos_d * ev_x - sin_d * ev_y) * C.FORCE_REFLECT_RESTITUTION
             nevy = (sin_d * ev_x - cos_d * ev_y) * C.FORCE_REFLECT_RESTITUTION
             proj.vx = nevx
-            proj.vy = -nevy                # engine e4e4 is screen-down; port vy is up
-            damage.shield_chip(t)          # the ring takes the hit (FUN_4912_04b2)
+            proj.vy = nevy
+            proj.guidance = None           # or it would steer straight back, for ever
+            if not harmless:
+                damage.shield_chip(t)      # the ring takes the hit (FUN_4912_04b2)
             proj.state["force_reflect_in_ring"] = True
         if not in_ring_now and latched:    # left every ring -> re-arm
             proj.state["force_reflect_in_ring"] = False
@@ -1481,23 +1495,19 @@ class GameState:
         beh = proj.weapon.behavior
         self.last_landing = (x, y)
         if kind == "tank":
-            if tank.shield_hp > 0 and beh not in ("laser",):
-                if beh in ("digger",):
-                    proj.active = False                 # digger fizzles on a tank
-                else:
-                    damage.shield_chip(tank)            # no detonation (catalog 11 s.3.2)
-                    # a direct hit is a shield event: a non-failproof shield may
-                    # fail from it (catalog 02 s.9)
-                    damage.shield_failure_check(self, tank)
-                    sfx.play("shield_hit", enabled=self.cfg.is_on("SOUND"))
-                    proj.active = False
+            if tank.shield_hp > 0 and beh not in wb.HARMLESS:
+                damage.shield_chip(tank)                # no detonation (catalog 11 s.3.2)
+                # a direct hit is a shield event: a non-failproof shield may
+                # fail from it (catalog 02 s.9)
+                damage.shield_failure_check(self, tank)
+                sfx.play("shield_hit", enabled=self.cfg.is_on("SOUND"))
+                proj.active = False
                 return
             if beh == "digger":
                 proj.active = False                     # fizzle (no damage)
                 sfx.play("fizzle", enabled=self.cfg.is_on("SOUND"))
                 return
-            if beh in ("dirt_sphere", "dirt_slump", "dirt_wedge", "dirt_settle",
-                       "riot_sphere", "riot_wedge", "tracer"):
+            if beh in wb.HARMLESS:
                 wb.detonate(self, proj, x, y)           # no tank damage by design
                 proj.active = False
                 return

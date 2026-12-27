@@ -50,6 +50,8 @@ class Economy:
             return False
         tank.cash -= cost
         self.demand_tally[slot] += 1                        # bump demand (not price)
+        if slot == weapons.SLOT_PARACHUTE and tank.inventory[slot] == 0:
+            tank.parachute_deployed = True      # switched off when the last one was used
         tank.inventory[slot] += weapons.ITEMS[slot].bundle
         if tank.inventory[slot] > C.INVENTORY_CAP:
             tank.inventory[slot] = C.INVENTORY_CAP

@@ -82,7 +82,7 @@ _SLOT_TYPE = {
 }
 
 # Behaviors that ignore ALL guidance (DOC L1286).  Keyed by weapons.Item.behavior.
-_IGNORES_GUIDANCE = frozenset({"mirv", "riot_wedge", "riot_sphere", "plasma"})
+_IGNORES_GUIDANCE = frozenset({"mirv", "riot_wedge", "plasma"})
 
 # Heat acquisition range (px).  DOC L1289 says "when in range of any enemy
 # tank"; the concrete range scalar is BLOCKED in RE (no byte-pinned
@@ -97,6 +97,8 @@ HEAT_RANGE = 80.0
 # "drop straight down".  Magnitudes are a port choice (the RE callback body that
 # would pin them is BLOCKED behind the +0x4c indirect call, far 5f38:00cf).
 _HEAT_TURN = 0.35          # fraction of speed redirected toward the tank per step
+MIN_SPEED = 150.0          # px/s; a weak shot would otherwise hover, held up by steering
+LAZY_ARRIVED = 1.0         # px from the clicked point; a flight step is at most 0.52 px
 # (Horizontal/Vertical zero the cross-axis on arm rather than bleeding it, so
 #  "horizontal/straight-down" is exactly axis-aligned - DOC L1311/L1316.)
 
@@ -195,6 +197,12 @@ def _speed(proj):
     return math.hypot(proj.vx, proj.vy)
 
 
+def _cruise(proj, g):
+    """The speed to steer at: the speed when steering began.  Without this, gravity
+    and wind slow a guided shell down until it hangs in the air for ever."""
+    return g.setdefault("speed", max(_speed(proj), MIN_SPEED))
+
+
 def _heat_target(proj, g):
     """Nearest LIVE enemy tank within HEAT_RANGE of the shell, else None.
 
@@ -237,9 +245,7 @@ def _steer_heat(proj, g):
     tgt = _heat_target(proj, g)
     if tgt is None:
         return                                   # out of range: fly ballistic
-    sp = _speed(proj)
-    if sp < 1e-6:
-        return
+    sp = _cruise(proj, g)
     dx = tgt.x - proj.px
     dy = (tgt.y - 4) - proj.py                    # toward the tank body
     d = math.hypot(dx, dy)
@@ -279,9 +285,12 @@ def _steer_horizontal(proj, g, last_x, last_y):
         return
     # horizontal flight toward tx: redirect the whole speed onto the x axis and
     # zero vy so the shell flies level (DOC L1311 "horizontal straight line").
-    sp = _speed(proj)
-    dirx = 1.0 if tx >= proj.px else -1.0
-    proj.vx = dirx * sp
+    sp = _cruise(proj, g)
+    way = g.setdefault("way", 1.0 if tx >= proj.px else -1.0)
+    if (tx - proj.px) * way < 0:
+        proj.guidance = None      # past a point in the open air: let it fall from here
+        return
+    proj.vx = way * sp
     proj.vy = 0.0
 
 
@@ -316,8 +325,8 @@ def _steer_vertical(proj, g, last_x, last_y):
 def _steer_lazyboy(proj, g):
     """Fly to the exact clicked point.  DOC L1324: 'flies to the exact point you
     click and detonates there.'  Steering blends the heading toward the point
-    like Heat; the detonation-at-point and early-detonation-on-other-tank are the
-    collision path's responsibility (game._resolve_hit)."""
+    like Heat.  Close to the point it sets "arrived", and game._step_flight detonates
+    the shell there; hitting another tank first is an ordinary collision."""
     pt = g.get("point")
     if pt is None:
         # no click point: fall back to the chosen tank if one was stored.
@@ -325,13 +334,12 @@ def _steer_lazyboy(proj, g):
         if tgt is None:
             return
         pt = (tgt.x, tgt.y - 4)
-    sp = _speed(proj)
-    if sp < 1e-6:
-        return
+    sp = _cruise(proj, g)
     dx = pt[0] - proj.px
     dy = pt[1] - proj.py
     d = math.hypot(dx, dy)
-    if d < 1e-6:
+    if d <= LAZY_ARRIVED:
+        g["arrived"] = True
         return
     ux = dx / d
     uy = -dy / d

@@ -503,8 +503,8 @@ def test_launch():
 #      else: delta = (atan2(e4e4,e4dc) - atan2(ndy,ndx)) * 2.0   (1d5c=2.0, :77-79)
 #          e4dc' = -cos*evx - sin*evy ; e4e4' = sin*evx - cos*evy  (:82-84)
 #          then |v| *= 0.7  (1d60, :88-89).   e4dc/e4e4 = pre-step (saved) vel.
-#      Port: game._force_deflect (game.py:1249-1319).  Engine vy is screen-down;
-#      port vy is up, so evx=vx, evy=-vy and the port negates back.
+#      Port: game._force_deflect.  Up is positive for e4e4 (FUN_2a4a_02f2.c:63,
+#      py -= vy*dt) and for ndy, so the result is a true mirror reflection.
 # ==========================================================================
 def _sgn(v):
     return 0 if v == 0 else (1 if v > 0 else -1)
@@ -609,7 +609,7 @@ def test_shield_force_deflect():
                         ndx = float(sx - tx)
                         ndy = float(ty - sy)
                         evx = vx
-                        evy = -vy                       # engine e4e4 is screen-down
+                        evy = vy                        # e4e4: up is positive, like ndy
                         if _sgn(ndx) == _sgn(evx) and _sgn(ndy) == _sgn(evy):
                             rvx, rvy = float(vx), float(vy)   # early-out, no reflect
                         else:
@@ -620,7 +620,7 @@ def test_shield_force_deflect():
                             sin_d = math.sin(delta)
                             nevx = (-cos_d * evx - sin_d * evy) * C.FORCE_REFLECT_RESTITUTION
                             nevy = (sin_d * evx - cos_d * evy) * C.FORCE_REFLECT_RESTITUTION
-                            rvx, rvy = nevx, -nevy      # back to port (vy up)
+                            rvx, rvy = nevx, nevy
                             reflected += 1
                         if abs(pr.vx - rvx) > EPS or abs(pr.vy - rvy) > EPS:
                             fail += 1

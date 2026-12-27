@@ -15,6 +15,11 @@ from .objects import Projectile
 from .sound import sfx
 
 
+# Weapons that never damage a tank themselves, so they do not wear down a shield either.
+HARMLESS = frozenset({"dirt_sphere", "dirt_slump", "dirt_wedge", "dirt_settle",
+                      "riot_sphere", "riot_wedge", "tracer", "digger"})
+
+
 def eff_radius(state, weapon):
     """Base blast radius * EXPLOSION_SCALE resolution scalar (catalog 09 s.1.5)."""
     return abs(weapon.blast) * state.explosion_scale
@@ -481,6 +486,8 @@ SANDHOG_TURN = math.radians(7)               # sharpest turn per pixel
 def start_tunnels(state, proj, x, y):
     """Split into tunnels that fan out from the impact."""
     proj.active = False
+    if not 0 <= x < state.terrain.w:         # came down beside the map
+        return
     total, length, half = TUNNELS[proj.weapon.name]
     hunters, target = 0, None
     if proj.weapon.behavior == "sandhog":
@@ -564,7 +571,7 @@ def fire_laser(state, proj):
     sfx.play("laser", enabled=state.cfg.is_on("SOUND"))
     energy = proj.state.get("energy", 50)
     bleed = LASER_FULL_ENERGY / state.terrain.w
-    ang = math.atan2(proj.vy, proj.vx)
+    ang = math.radians(proj.owner.angle)     # not from the velocity: power can be 0
     dx, dy = math.cos(ang), -math.sin(ang)
     x, y = proj.px, proj.py
     pts = []
