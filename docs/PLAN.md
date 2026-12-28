@@ -77,7 +77,8 @@ Two rules differ from the desktop version:
 - [x] Invite people you have played with from inside the game.
 - [x] A time limit of one day, so one absent player cannot block the game.
 - [x] Everyone shops at the same time.
-- [x] People who were away see the turns they missed (up to 30).
+- [x] People who were away see the turns they missed (up to 30). If the round has ended
+  meanwhile, they see only its last turn and then the results.
 - [x] Limit code guessing; delete games after 14 idle days (2 if never started).
 - [x] Install script and hosting guide: [HOSTING.md](HOSTING.md).
 - [ ] Install it on Proxmox and open the tunnel. The script has not been run on

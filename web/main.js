@@ -11,6 +11,7 @@ let status = null;                    // latest "status" message
 let aim = null;                       // {angle, power, weapon} while it is your turn
 let waiting = [];                     // messages to show once the replay ends
 let replay = null;                    // {frames, at}
+let behind = false;                   // still showing turns played while this phone was away
 let speed = 1;
 let tab = "weapons";
 let lobby = null;                     // latest "lobby" message, until the game starts
@@ -178,12 +179,24 @@ function receive(msg) {
     current.code = msg.code;
     waiting = [msg];                  // starting or reconnecting: catch up at once
     replay = null;
+    behind = msg.turn > 0;
     shots = [];
     askLog();
   } else {
-    if (msg.type === "status") askLog();        // the turns before it have all been sent
+    if (msg.type === "status") {
+      askLog();                       // the turns before it have all been sent
+      if (behind && (msg.phase === "shop" || msg.phase === "game_over")) skipToLastTurn();
+    }
     waiting.push(msg);
   }
+}
+
+// The round ended while this phone was away: show only how, and then the results.
+function skipToLastTurn() {
+  const missed = waiting.filter((msg) => msg.type === "replay");
+  if (!missed.length) return;         // the last turn is already on the screen
+  waiting = [...waiting.filter((msg) => msg.type === "game"), missed.at(-1)];
+  replay = null;
 }
 
 // After a reconnect the server sends the current state, so drop old replays.
@@ -261,7 +274,7 @@ function next(msg) {
   fired = false;
   if (msg.type === "game") {
     game = msg;
-    status = aim = null;
+    if (msg.turn !== status?.turn) status = aim = null;    // else it is still your turn: keep your aim
     field.start(msg);
     openLog(logOpen);
     show("battle");
@@ -284,6 +297,7 @@ function next(msg) {
     status = msg;
     status.until = msg.seconds == null ? null : Date.now() + msg.seconds * 1000;
     speed = 1;
+    if (!waiting.length) behind = false;
     watched(msg.turn);
     const left = msg.away.filter((i) => away && !away.includes(i) && i !== game.you);
     if (left.length) toast(`${names(left)} ${left.length > 1 ? "are" : "is"} away, so the game goes on without waiting`);
@@ -1056,7 +1070,8 @@ $("home-tip").hidden = navigator.standalone !== false || document.fullscreenEnab
 for (const kind of ["pointerup", "click", "keydown"]) addEventListener(kind, wakeSound);
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden && !$("setup").hidden) listGames();
-  if (!document.hidden && socket?.readyState === WebSocket.CLOSED && game) connect(hello);
+  // A locked phone falls behind, and its connection can be dead without the page knowing.
+  if (!document.hidden && game) connect(hello);
 });
 // After a day of absence your turns are skipped until you touch the screen again.
 addEventListener("pointerdown", () => {
