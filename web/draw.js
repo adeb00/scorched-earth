@@ -8,6 +8,7 @@ const SKIES = {                      // [top, bottom]; the server adds SHADED
   STARS: [[4, 4, 16], [4, 4, 16]],
   BLACK: [[0, 0, 0], [0, 0, 0]],
 };
+const FONT = "VT323, ui-monospace, Menlo, Consolas, monospace";
 const TANK_SIZE = 1.6;               // tanks are drawn as wide as the area that can be hit
 const DARK = "#1a1050";               // marks on a yellow sky
 const TRAIL = 14;                    // frames that a shot's trail stays visible
@@ -265,13 +266,13 @@ export class Field {
     this.ctx.globalAlpha = Math.min(1, (1 - age) * 3);
     const up = 34 + (talking ? 42 : 16) / this.scale + 14 * age;
     const text = Math.round(health || shield);
-    this.label(`−${text}`, tank, up, health ? "#ff8a70" : "#78c8ff", 17);
+    this.label(`−${text}`, tank, up, health ? "#ff8a70" : "#78c8ff", 26);
     this.ctx.globalAlpha = 1;
   }
 
-  label(text, tank, up, colour, size = 11) {
+  label(text, tank, up, colour, size = 16) {
     const { ctx } = this;
-    ctx.font = `600 ${size / this.scale}px system-ui, sans-serif`;
+    ctx.font = `${size / this.scale}px ${FONT}`;
     ctx.textAlign = "center";
     ctx.lineWidth = 3 / this.scale;
     ctx.lineJoin = "round";
@@ -288,7 +289,7 @@ export class Field {
   bubble(text, tank) {
     const { ctx } = this;
     const unit = 1 / this.scale;
-    ctx.font = `600 ${13 * unit}px ui-monospace, Menlo, Consolas, monospace`;
+    ctx.font = `${18 * unit}px ${FONT}`;
     ctx.textAlign = "center";
     const w = ctx.measureText(text).width + 14 * unit, h = 21 * unit;
     const x = Math.min(this.w - w - 2, Math.max(2, tank.x - w / 2));
@@ -465,7 +466,7 @@ export class Field {
     if (!this.dragging) return;
     const [x, y] = points[1];
     this.disc(x, y, 3, dark ? DARK : "#ffd84a");
-    this.label(`${angleText(aim.angle)}  ${aim.power}`, { x, y }, 10 / this.scale, "#fff", 15);
+    this.label(`${angleText(aim.angle)}  ${aim.power}`, { x, y }, 10 / this.scale, "#fff", 22);
   }
 }
 

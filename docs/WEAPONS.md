@@ -25,6 +25,9 @@ out, down to nothing at the edge:
 - A direct hit on a tank without a shield destroys it, whatever the radius. Harmless
   weapons are the exception.
 - A shield takes the damage first. What it cannot take goes to the tank.
+- A direct hit on a shield counts as 100 damage, whatever the weapon. The weapon then
+  explodes as usual, but that blast does not harm the same tank again. A Force Shield
+  bounces the shot off instead.
 - Falling does 2 damage per pixel, and a shield does not help. A weapon that digs the
   ground away can therefore hurt a tank more than its blast does.
 

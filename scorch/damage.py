@@ -196,7 +196,7 @@ def explode(state, cx, cy, radius, carve=True, spare=None, most=None):
         state.terrain.carve_circle(cx, cy, radius)
         state.add_explosion(cx, cy, radius)
     for tank in list(state.tanks):
-        if not tank.alive or tank is spare:
+        if not tank.alive or tank is spare or tank is getattr(state, "spared", None):
             continue
         tx, ty = _tank_center(tank)
         d = math.hypot(tx - cx, ty - cy)

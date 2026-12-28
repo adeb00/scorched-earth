@@ -296,6 +296,8 @@ def _resolve_unknown(state, tank):
 
 
 def take_turn(state, tank):
+    if getattr(tank, "skill", 0):                   # the browser version; not in the original
+        return _turn_skilled(state, tank)
     _resolve_unknown(state, tank)                   # FUN_3014_10bd Unknown re-roll
     cls = tank.ai_class
     fn = _TURN.get(cls, _turn_shooter)
@@ -347,6 +349,56 @@ def _duck_roof(state, tank, angle, power):
             if best[0] < 5:
                 return best[1:]
             strength *= math.sqrt(max(1, abs(aim_x - tank.x)) / max(1, abs(x - tank.x)))
+    return best[1:]
+
+
+# ---------------------------------------------------------------------------
+# Skill levels, NOT in the original.  The original types differ in how they aim, so how good
+# they are depends on the wind, the walls and the land.  The browser version gives each
+# computer tank a `skill` from 1 to 5 instead: 1 fires at random, and the others work out
+# the right shot and then miss by a random distance.
+# ---------------------------------------------------------------------------
+SKILL_ERROR = {2: 120, 3: 60, 4: 30, 5: 12}         # typical miss, in pixels
+
+
+def _turn_skilled(state, tank):
+    if tank.skill == 1:
+        return _turn_moron(state, tank)
+    weapon = pick_weapon(state, tank)
+    foes = [t for t in state.tanks if t.alive and t is not tank and not _friendly(state, tank, t)]
+    if not foes:
+        return _clamp_ang(tank.angle), _clamp_pow(tank.power), weapon
+    if tank.skill >= 4:                             # the good ones finish off the weakest
+        least = min(t.health + t.shield_hp for t in foes)
+        foes = [t for t in foes if t.health + t.shield_hp == least]
+    target = foes[state.rng.pick(len(foes))]
+    angle, power = _best_shot(state, tank, target)
+    typical = SKILL_ERROR[tank.skill]
+    error = sum(state.rng.uniform(-typical, typical) for _ in range(3))     # close to a bell curve
+    far = max(1.0, abs(target.x - tank.x))
+    # Range grows with the square of the power.  Never fall so short that it hits itself.
+    power *= math.sqrt(max(min(far, 60.0), far + error) / far)
+    return _clamp_ang(angle), _clamp_pow(int(round(power))), weapon
+
+
+def _best_shot(state, tank, target):
+    """(angle, power) that lands on `target`, or the closest there is, by trying it out
+    with the real wind, land and roof."""
+    far = max(1.0, abs(target.x - tank.x))
+    best = (math.inf, 45 if target.x >= tank.x else 135, 500)
+    for elev in (60, 45, 75, 30, 83, 15, 5):
+        angle = elev if target.x >= tank.x else 180 - elev
+        power = _solve_power(state.cfg, tank.x, tank.y, target.x, target.y, elev)
+        for _ in range(4):                          # correct for wind
+            if power is None or not 30 <= power <= 1000:
+                break
+            x, y, roof = _fly(state, tank, angle, power)
+            if roof:
+                break
+            best = min(best, (math.hypot(x - target.x, (y - target.y) / 2), angle, power))
+            if best[0] < 8:
+                return best[1:]
+            power *= math.sqrt(far / max(1.0, abs(x - tank.x)))
     return best[1:]
 
 

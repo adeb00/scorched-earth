@@ -61,6 +61,8 @@ def build():
                    "offensive": i.offensive,
                    "about": ABOUT.get(i.name) or ABOUT[i.category], "icon": _icon(i.idx)} for i in weapons.ITEMS],
         "computers": list(rooms.COMPUTER_TYPES),
+        # In the order to choose from, weakest first: [kind, skill].
+        "computerChoices": [[kind, rooms.SKILLS[rooms.COMPUTER_TYPES[kind - 1]]] for kind in rooms.COMPUTER_CHOICES],
         "rounds": list(rooms.ROUND_CHOICES), "cash": list(rooms.CASH_CHOICES),
         "colours": ["#%02x%02x%02x" % tuple(int(c) for c in palette.build_palette()[palette.tank_color_index(i)])
                     for i in range(rooms.MAX_TANKS)],

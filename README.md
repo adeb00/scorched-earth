@@ -32,6 +32,10 @@ engine in `scorch/` is still their code.
 Added here: the phone browser version with multiplayer (`web/` and `server/`), the turn and
 replay layer it runs on (`scorch/turns.py`), and various fixes and changes to the engine.
 
+The browser version uses the font VT323 by Peter Hull, under the
+[SIL Open Font License](web/vt323-LICENSE.txt), with its ligatures and other optional glyph
+substitutions removed.
+
 ## What this port is
 
 A function-for-function reconstruction. The program flow, physics force model, damage

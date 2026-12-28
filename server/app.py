@@ -26,7 +26,7 @@ from .rooms import Room, clean_name
 from .store import Store
 
 WEB = Path(__file__).resolve().parent.parent / "web"
-PAGES = {".html", ".css", ".js", ".png", ".webmanifest"}
+PAGES = {".html", ".css", ".js", ".png", ".webmanifest", ".woff2"}
 CODE_LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"      # no I, L, O, 0 or 1
 CODE_LENGTH = 5
 MAX_GAMES = 300

@@ -20,6 +20,11 @@ ROUND_CHOICES = (1, 3, 5, 10, 20)
 CASH_CHOICES = (0, 10000, 50000, 200000)
 COMPUTER_TYPES = ("Moron", "Shooter", "Poolshark", "Tosser", "Chooser", "Spoiler",
                   "Cyborg", "Unknown")          # list position + 1 = engine class
+# How good each type is, from 1 to 5; 0 = a surprise.  The other types are no longer offered:
+# they were too much like these.  Games that still have them get the nearest one.
+SKILLS = {"Moron": 1, "Tosser": 2, "Spoiler": 3, "Chooser": 4, "Cyborg": 5, "Unknown": 0}
+COMPUTER_CHOICES = tuple(COMPUTER_TYPES.index(name) + 1 for name in SKILLS)
+RETIRED = {2: 5, 3: 5}                          # Shooter and Poolshark -> Chooser
 # First names of Formula 1 drivers.  Every computer gets a different one.
 COMPUTER_NAMES = (
     "Max", "Lewis", "Charles", "Lando", "Oscar", "George", "Carlos", "Fernando", "Sergio",
@@ -106,16 +111,16 @@ class Room:
         if msg.get("rounds") not in ROUND_CHOICES or msg.get("cash") not in CASH_CHOICES:
             raise TurnError("choose the rounds and starting cash from the list")
         self.settings = {"rounds": int(msg["rounds"]), "cash": int(msg["cash"]),
-                         "opponents": opponents}
+                         "opponents": [RETIRED.get(kind, kind) for kind in opponents]}
 
     @property
     def opponents(self):
         """Everyone but the player who made the game: HUMAN or a computer type each."""
         if "opponents" in self.settings:
-            return self.settings["opponents"]
+            return [RETIRED.get(kind, kind) for kind in self.settings["opponents"]]
         # A lobby saved before there was one list.
         people = self.settings.get("people", max(2, len(self.seats)))
-        return [HUMAN] * (people - 1) + self.settings["computers"]
+        return [HUMAN] * (people - 1) + [RETIRED.get(kind, kind) for kind in self.settings["computers"]]
 
     @property
     def people(self):
@@ -178,6 +183,8 @@ class Room:
                             "tank_icon": (self.seats[0]["icon"] + n) % len(TANK_ICONS)})
         cfg.MAXPLAYERS = len(players)
         self.gs = turns.new_game(cfg, *WORLD, players, seed)
+        for tank, kind in zip(self.gs.tanks[len(self.seats):], computers):
+            tank.skill = SKILLS[COMPUTER_TYPES[kind - 1]] or self.gs.rng.pick(5) + 1
 
     # --------------------------------------------------------- who we wait for
     def present(self):

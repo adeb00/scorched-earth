@@ -179,7 +179,7 @@ class TurnTests(unittest.TestCase):
         attack, die = set(gs.talk.attack), set(gs.talk.die)
         self.assertEqual((len(gs.talk.attack), len(gs.talk.die)), (54, 60))
         shots = deaths = 0
-        for gs, replay in play(3, humans=1, ais=4, rounds=1, TALKING_TANKS="COMPUTERS", TALK_DELAY=110):
+        for gs, replay in play(8, humans=1, ais=4, rounds=1, TALKING_TANKS="COMPUTERS", TALK_DELAY=110):
             pic, said = dict(replay["start"]), {}
             for frame in replay["frames"]:
                 before = pic["phase"]

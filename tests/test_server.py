@@ -11,7 +11,7 @@ from unittest import mock
 from aiohttp import BasicAuth
 from aiohttp.test_utils import TestClient, TestServer
 
-from scorch import movement, sprites, weapons
+from scorch import ai, movement, sprites, turns, weapons
 from scorch.game import AIM, GAME_OVER, SHOP
 from scorch.tank_icons import tank_icon_mobile
 from scorch.turns import TurnError
@@ -166,7 +166,7 @@ class RoomTests(unittest.TestCase):
         self.assertEqual(room.gs.phase, GAME_OVER)
 
     def test_computers_cannot_duel_for_ever(self):
-        for seed, opponents in ((8, [6, 4]), (6, [7, 5]), (4, [6, 4])):
+        for seed, opponents in ((1, [4, 4]), (2, [4, 6]), (3, [4, 4])):
             room = make_room(seed, opponents=opponents)
             to_my_turn(room)
             room.handle(0, {"type": "gear", "do": "retreat"})
@@ -223,6 +223,32 @@ class RoomTests(unittest.TestCase):
         offered = {weapons.ITEMS[row["item"]].name for row in room.status(0)["shop"]}
         self.assertNotIn("Earth Disrupter", offered)
         self.assertLessEqual({"Laser", "Roller", "Smoke Tracer", "Liquid Dirt"}, offered)
+
+    def test_computers_have_the_skill_of_their_type(self):
+        room = make_room(opponents=[1, 4, 6, 5, 7, 8])
+        skills = [getattr(tank, "skill", 0) for tank in room.gs.tanks]
+        self.assertEqual(skills[:6], [0, 1, 2, 3, 4, 5])
+        self.assertIn(skills[6], range(1, 6))
+        self.assertEqual(turns.load_game(turns.dump_game(room.gs)).tanks[5].skill, 5)
+
+    def test_retired_computer_types_become_the_nearest_one(self):
+        room = Room.create(dict(NEW, opponents=[2, 3, 7]), "a", "ABCDE")
+        self.assertEqual(room.opponents, [5, 5, 7])
+        room.settings["opponents"] = [2, 0]             # a lobby saved before
+        self.assertEqual(room.opponents, [5, 0])
+
+    def test_a_better_computer_lands_closer(self):
+        def miss(skill):
+            total = 0
+            for seed in range(12):
+                gs = make_room(seed, opponents=[7]).gs
+                foe, tank = gs.tanks
+                tank.skill = skill
+                angle, power, _ = ai.take_turn(gs, tank)
+                total += min(300, abs(ai._fly(gs, tank, angle, power)[0] - foe.x))
+            return total
+        self.assertLess(miss(5) * 2, miss(3))
+        self.assertLess(miss(3), miss(1))
 
     def test_computers_get_different_random_names(self):
         games = []
@@ -660,6 +686,7 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
     async def test_only_page_files_are_served(self):
         self.assertEqual((await self.client.get("/")).status, 200)
         self.assertEqual((await self.client.get("/assets.json")).status, 200)
+        self.assertEqual((await self.client.get("/vt323.woff2")).status, 200)
         for path in ("/server/app.py", "/%2e%2e%2frooms.sqlite3", "/..%2fREADME.md", "/no.js"):
             self.assertEqual((await self.client.get(path)).status, 404, path)
 

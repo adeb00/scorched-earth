@@ -103,6 +103,7 @@ class GameState:
     struck = False                     # damage done right now comes from lightning
     lightning_hits = ()                # what it did in this update: (player, health, shield)
     # For the shot log (turns.take_log).  Damage is only kept once `hits` is a list.
+    spared = None                      # a tank that the blast going off now does not harm
     hits = None                        # damage so far: (player, cause, health, shield)
     shot = None                        # the last shot, as it was fired
 
@@ -1536,11 +1537,17 @@ class GameState:
         self.last_landing = (x, y)
         if kind == "tank":
             if tank.shield_hp > 0 and beh not in wb.HARMLESS:
-                damage.shield_chip(tank, state=self)                # no detonation (catalog 11 s.3.2)
-                # a direct hit is a shield event: a non-failproof shield may
-                # fail from it (catalog 02 s.9)
-                damage.shield_failure_check(self, tank)
+                # The original swallows the shot here (catalog 11 s.3.2), so that even a
+                # Nuke just vanished.  Here the shield takes the direct hit, and then the
+                # weapon goes off.  Its blast does not harm this tank a second time.
+                self.current_weapon = proj.weapon
                 sfx.play("shield_hit", enabled=self.cfg.is_on("SOUND"))
+                damage.apply_tank_damage(self, tank, damage.SHIELD_CHIP_FULL)
+                self.spared = tank
+                try:
+                    wb.detonate(self, proj, x, y)
+                finally:
+                    self.spared = None
                 proj.active = False
                 return
             if beh == "digger":

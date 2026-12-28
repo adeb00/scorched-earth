@@ -81,6 +81,23 @@ class WeaponTests(unittest.TestCase):
         fire(room, slot_of["Dirt Ball"], power=aim(room, TARGET))
         self.assertLess(room.gs.terrain.column_top(TARGET), GROUND - 10)
 
+    def test_shots_explode_on_a_shield(self):
+        for shield, left, health in ((weapons.SLOT_SHIELD, 0, 100), (weapons.SLOT_HEAVY_SHIELD, 50, 100),
+                                     (weapons.SLOT_MAG_DEFLECTOR, 0, 55)):
+            for name in ("Missile", "Baby Nuke", "Nuke"):
+                with self.subTest(shield=weapons.ITEMS[shield].name, weapon=name):
+                    gs = make_range(shield=shield).gs
+                    tank, near = gs.tanks[1:]
+                    near.x = TARGET + 15
+                    shot = Projectile(gs.tanks[0], weapons.ITEMS[slot_of[name]], tank.x, tank.y - 8, 0, -100)
+                    gs._resolve_hit(shot, ("tank", tank, tank.x, tank.y - 8))
+                    self.assertEqual((tank.shield_hp, tank.health), (left, health))
+                    self.assertTrue(gs.explosions)
+                    self.assertFalse(shot.active)
+                    self.assertGreater(gs.terrain.column_top(TARGET), GROUND)
+                    self.assertLess(near.health, 100)
+                    self.assertIsNone(gs.spared)
+
     def test_force_shield_bounces_shots_away(self):
         gs = make_range(shield=weapons.SLOT_FORCE_SHIELD).gs
         tank = gs.tanks[1]

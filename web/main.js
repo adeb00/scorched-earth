@@ -771,9 +771,9 @@ function shop() {
         make("span", { className: "own", textContent: `Own ${count(row.item)}` }),
         make("p", { textContent: item.about }),
         make("div", {},
-          make("button", { textContent: `Buy ${item.bundle} for ${money(row.price)}`, disabled: !row.buy,
+          make("button", { textContent: `Buy ${item.bundle}: ${money(row.price)}`, disabled: !row.buy,
             onclick: () => send({ type: "buy", item: row.item }) }),
-          row.sell ? make("button", { textContent: `Sell for ${money(row.sell)}`, className: "quiet",
+          row.sell ? make("button", { textContent: `Sell: ${money(row.sell)}`, className: "quiet",
             onclick: () => send({ type: "sell", item: row.item }) }) : null));
     }));
   show("shop");
@@ -822,7 +822,7 @@ function ranks({ rows, left, over, quote }) {
 
 // --------------------------------------------------------------------- setup
 const HUMAN = 0;                          // other opponents are computer types
-const choices = { name: "", icon: 3, rounds: 3, cash: 50000, opponents: [HUMAN, 2, 6],
+const choices = { name: "", icon: 3, rounds: 3, cash: 50000, opponents: [HUMAN, 4, 6],
                   ...JSON.parse(localStorage.getItem("setup") || "{}") };
 
 const save = () => localStorage.setItem("setup", JSON.stringify(choices));
@@ -947,6 +947,12 @@ $("join").onsubmit = (event) => {
 };
 
 // --------------------------------------------------------------------- lobby
+// How good a computer type is: up to five blocks, or a question mark.
+const skill = (kind) => blocks(art.computerChoices.find(([k]) => k === kind)[1]);
+function blocks(level) {
+  return make("span", { className: "skill", role: "img", ariaLabel: level ? `Skill ${level} of 5` : "Skill unknown" },
+    ...(level ? [1, 2, 3, 4, 5].map((n) => make("i", { className: n <= level ? "full" : "" })) : ["?"]));
+}
 function showLobby() {
   const { players, you, rounds, cash, opponents } = lobby;
   const people = opponents.filter((kind) => kind === HUMAN).length + 1;
@@ -968,6 +974,7 @@ function showLobby() {
     : people > 1 ? "Everyone is here. Tap Start game." : "Playing on your own against the computer. Tap Start game.";
   picks("rounds", art.rounds, rounds, String, host && ((value) => change({ rounds: value })));
   picks("cash", art.cash, cash, money, host && ((value) => change({ cash: value })));
+  const kinds = ["Human", ...art.computers];
   // Friends who have joined take the human places from the top.
   const joined = players.map((p, i) => ({ ...p, i })).filter((p) => p.i !== you);
   $("opponents").replaceChildren(...opponents.map((kind, row) => {
@@ -975,9 +982,19 @@ function showLobby() {
     return make("div", {}, friend
       ? make("div", { className: "joined" }, tankPicture(friend.icon, art.colours[friend.i]), make("strong", { textContent: friend.name }),
         make("small", { textContent: friend.i ? "joined" : "made this game" }))
-      : make("select", { ariaLabel: `Opponent ${row + 1}`, disabled: !host,
-        onchange: (e) => change({ opponents: opponents.with(row, Number(e.target.value)) }) },
-        ...["Human", ...art.computers].map((name, k) => make("option", { value: k, textContent: name, selected: k === kind }))),
+      : make("button", { className: kind === HUMAN ? "kind human" : "kind", ariaLabel: `Opponent ${row + 1}: ${kinds[kind]}`, disabled: !host,
+        onclick: () => sheet(`Opponent ${row + 1}`, () => {
+          const choice = (k) => make("button", {
+            className: `choice${k === HUMAN ? " human" : ""}${k === kind ? " on" : ""}`, onclick: () => {
+              $("sheet").close();
+              change({ opponents: opponents.with(row, k) });
+            } }, make("strong", { textContent: kinds[k] }), k === HUMAN ? null : skill(k));
+          return [choice(HUMAN),
+            make("p", { className: "legend" }, make("span", { textContent: "Computer players" }),
+              make("span", {}, "Skill:"), blocks(1), "low", blocks(5), "high", blocks(0), "surprise"),
+            ...art.computerChoices.map(([k]) => choice(k))];
+        }) },
+        make("strong", { textContent: kinds[kind] }), kind === HUMAN ? null : skill(kind), make("span", { textContent: "▾" })),
       host ? make("button", { textContent: "✕", ariaLabel: friend ? `Remove ${friend.name}` : "Remove opponent",
         onclick: () => (friend ? send({ type: "remove", player: friend.i }) : change({ opponents: opponents.toSpliced(row, 1) })) }) : null);
   }));
