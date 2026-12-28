@@ -124,6 +124,40 @@ class WeaponTests(unittest.TestCase):
         fire_laser(room.gs, shot)
         self.assertLess(max(abs(x - 200) for x, _ in shot.trail), 2)
 
+    def test_funky_bomb_throws_out_bomblets(self):
+        room = make_range(wind=60)
+        gs = room.gs
+        power = aim(room, 350)
+        room.handle(0, {"type": "fire", "angle": 45, "power": power, "weapon": slot_of["Funky Bomb"]})
+        frames = room.advance()["frames"]
+        arcs, blasts = {}, {}
+        for frame in frames:
+            for x, y, _, *n in frame.get("shots", []):
+                if n:
+                    arcs.setdefault(n[0], []).append((x, y))
+            for e in frame.get("explosions", []):
+                if "rgb" in e:
+                    blasts[e["x"], e["y"]] = e
+        self.assertEqual(sorted(arcs), [1, 2, 3, 4, 5, 6])
+        tops = [min(y for _, y in arc) for arc in arcs.values()]
+        self.assertLess(max(tops) - min(tops), 4)
+        self.assertLess(max(tops), GROUND - 80)
+        self.assertGreater(len(blasts), 4)
+        first = next(iter(blasts))
+        self.assertLess(math.dist(gs.last_landing, first), 2)      # not where a bomblet fell
+        self.assertEqual(gs.arcs, [])
+
+    def test_funky_bomblets_do_not_go_off_inside_the_tank_that_was_hit(self):
+        gs = make_range(shield=weapons.SLOT_HEAVY_SHIELD).gs
+        tank = gs.tanks[1]
+        shot = Projectile(gs.tanks[0], weapons.ITEMS[slot_of["Funky Bomb"]], tank.x, tank.y - 8, 0, -100)
+        gs.projectiles = [shot]
+        gs._resolve_hit(shot, ("tank", tank, tank.x, tank.y - 8))
+        for _ in range(200):
+            gs._step_flight()
+        self.assertTrue(tank.alive)
+        self.assertEqual(len(gs.projectiles), 6)
+
     def test_digger_that_lands_beside_the_map(self):
         for name in ("Heavy Digger", "Heavy Sandhog"):
             for x, angle in ((950, 20), (10, 160)):

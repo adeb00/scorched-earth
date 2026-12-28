@@ -1296,6 +1296,13 @@ class GameState:
                     for child in self.projectiles[n_before:]:   # warhead (DOC L1436)
                         child.contact = True
                 continue
+            if "arc" in st:
+                if st["arc"][-1] != (proj.sx, proj.sy):
+                    st["arc"].append((proj.sx, proj.sy))
+                x, y, r = st["leaving"]
+                if math.hypot(proj.px - x, proj.py - y) <= r:
+                    continue
+                st["leaving"] = (x, y, -1)            # it is out, and may come back
             self._mag_deflect(proj)
             self._force_deflect(proj)
             self._collect_trace(proj)             # TRACE-gated persistent path
@@ -1345,11 +1352,11 @@ class GameState:
         else:
             detonate = False
         proj.active = False
-        if not detonate:
-            self.last_landing = (proj.sx, proj.sy)   # tracked off, no detonation
-            return
-        self.last_landing = (dx, dy)
         beh = proj.weapon.behavior
+        if beh != "bomblet":                         # where the Funky Bomb itself fell counts
+            self.last_landing = (dx, dy) if detonate else (proj.sx, proj.sy)
+        if not detonate:
+            return                                   # tracked off, no detonation
         if beh == "tracer":
             return                                   # tracers never detonate
         if beh in ("digger", "sandhog"):
@@ -1535,7 +1542,8 @@ class GameState:
     def _resolve_hit(self, proj, hit):
         kind, tank, x, y = hit
         beh = proj.weapon.behavior
-        self.last_landing = (x, y)
+        if beh != "bomblet":                # where the Funky Bomb itself fell counts
+            self.last_landing = (x, y)
         if kind == "tank":
             if tank.shield_hp > 0 and beh not in wb.HARMLESS:
                 # The original swallows the shot here (catalog 11 s.3.2), so that even a
@@ -1736,7 +1744,8 @@ class GameState:
     EXPLO_STAMP_HOLD = 3             # port hold for the single-pass stamp (visual)
     NUKE_FLASH_FRAMES = 129          # FUN_3770_041d.c:48  for iVar2=1; iVar2<0x82
 
-    def add_explosion(self, x, y, r, dirt_only=False, nuke=False):
+    def add_explosion(self, x, y, r, dirt_only=False, nuke=False, colour=None):
+        """`colour` is for the Funky Bomb: an RGB that replaces the usual red."""
         r = max(2, int(r))
         # EXPAND step is 1 below 0x28 (40), else 2 (FUN_4d1e_015a.c:38-43).  The nuke
         # engine FUN_3770_041d.c:39 steps by 1 for the whole grow regardless of R.
@@ -1749,7 +1758,8 @@ class GameState:
             style = "grow"           # FUN_4d1e_015a ring grow + 49-frame flash
         # nuke ALWAYS flashes (it is the largest blast, well over R>=0x1f);
         # otherwise flash only when R>=0x1f and it is a fireball (not a dirt stamp).
-        flash = nuke or ((not dirt_only) and r >= self.EXPLO_FLASH_MIN_R)
+        # A coloured blast lingers too, so that the first one is there when the last ones land.
+        flash = nuke or colour is not None or ((not dirt_only) and r >= self.EXPLO_FLASH_MIN_R)
         self.explosions.append({
             "x": int(x), "y": int(y), "maxr": r,
             "style": style,
@@ -1760,6 +1770,7 @@ class GameState:
             # counter the renderer reads to compute the drawn radius / fade.
             "phase": 0,
             "frame": 0,
+            **({"rgb": colour} if colour else {}),
         })
 
     def add_beam(self, pts):
@@ -1919,6 +1930,8 @@ class GameState:
         for e in self.explosions:
             self._step_explosion(e)
         self.explosions = [e for e in self.explosions if e["phase"] < 3]
+        if not self.explosions and not any("arc" in p.state for p in self.projectiles):
+            self.arcs = []                   # the Funky Bomb is over
         for b in self.beams:
             b["frame"] += 1
         self.beams = [b for b in self.beams if b["frame"] <= BEAM_FRAMES]

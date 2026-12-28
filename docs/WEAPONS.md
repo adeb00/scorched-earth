@@ -40,7 +40,7 @@ out, down to nothing at the edge:
 | 2 | Baby Nuke | $10,000 | 3 | 0 | 40 | A large explosion. |
 | 3 | Nuke | $12,000 | 1 | 1 | 75 | A huge explosion. |
 | 4 | LeapFrog | $10,000 | 2 | 3 | 20 | Explodes three times, hopping on each time: radius 20, 25, then 30. |
-| 5 | Funky Bomb | $7,000 | 2 | 4 | 80 | 4 small explosions (radius 24). The first is where it lands, the others up to 80 pixels away at random. |
+| 5 | Funky Bomb | $7,000 | 2 | 4 | 80 | Explodes where it lands (radius 22) and throws out 6 bomblets in high arcs. They come down at random on both sides, each with a radius of 18 to 26. Wind does not move them. |
 | 6 | MIRV | $10,000 | 3 | 2 | 20 | Splits at the top of its flight into 4 warheads, each with this radius. |
 | 7 | Death's Head | $20,000 | 1 | 4 | 35 | Splits at the top of its flight into 8 warheads, each with this radius. |
 | 8 | Napalm | $10,000 | 10 | 2 | 15 | A small burst that does no digging, then burning liquid that flows downhill. The fire does up to 25 damage, or 30 in a deep pool. |

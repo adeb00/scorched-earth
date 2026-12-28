@@ -364,6 +364,9 @@ class Renderer:
         for p in state.projectiles:
             self._draw_projectile(surf, p)
         self._draw_napalm(surf, state)
+        for arc in getattr(state, "arcs", ()):      # drawn by the Funky Bomb
+            if len(arc) > 1:
+                pygame.draw.lines(surf, (128, 128, 255), False, arc)
         for e in state.explosions:
             self._draw_explosion(surf, e)
         self._draw_death_tiles(surf, state)  # rising tank-death/retreat ascension tile
@@ -785,6 +788,13 @@ class Renderer:
             return
         if e["style"] == "nuke":
             self._draw_nuke(surf, e)
+            return
+        if "rgb" in e:                               # Funky Bomb: rings, black to bright
+            r = min(maxr, max(1, e["frame"] * e["step"])) if e["phase"] == 0 else maxr
+            fade = 1 - 0.9 * min(1, e["frame"] / 25) if e["phase"] == 2 else 1
+            for k in range(6):
+                shade = tuple(int(c * fade * k / 5) for c in e["rgb"])
+                pygame.draw.circle(surf, shade, (cx, cy), max(1, int(r * (1 - k / 6))))
             return
         phase = e["phase"]
         # The band's hot-end (ring base 0xDD) and inner core (top of band) sampled

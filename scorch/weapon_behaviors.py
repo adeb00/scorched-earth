@@ -93,56 +93,47 @@ def _det_nuclear(state, proj, x, y):
     state.add_explosion(int(x), int(y), int(r), nuke=True)  # the nuke fireball
 
 
+# Funky Bomb: RECONSTRUCTED from a screenshot of the original.  (FUN_3319_*, which this
+# was once based on, is the laser: port/RECOVERED_BATTERY.md.)  A blast where it lands
+# throws out six bomblets.  They all rise to the same height, fly sideways at random
+# without drifting in the wind, draw their arcs, and end in blasts of different colours.
+FUNKY_BOMBLETS = 6
+FUNKY_RISE = 0.24                            # height of the arcs, as a part of the screen
+FUNKY_SPREAD = 0.27                          # furthest top of an arc to the side, likewise
+FUNKY_RADII = (18, 26)
+FUNKY_COLOURS = ((208, 0, 208), (208, 0, 96), (224, 0, 0), (208, 48, 48), (216, 112, 32))
+
+
+def _funky_blast(state, x, y, r):
+    damage.explode(state, x, y, r, carve=False)
+    state.terrain.carve_circle(int(x), int(y), int(r))
+    state.add_explosion(x, y, r, colour=FUNKY_COLOURS[state.rng.pick(len(FUNKY_COLOURS))])
+
+
 def _det_funky(state, proj, x, y):
-    """Funky Bomb (FUN_3319_0516 + chain FUN_3319_01fe).
-
-    Energy budget = blast*10 (FUN_3319_0516:14, DAT_5f38_d506).  15 random
-    scatter offsets are precomputed (FUN_3319_0016, DAT_5f38_d508/d526) and
-    cycled 0..14.  The bounded chain spawns multi-colour flame sub-explosions
-    and applies damage min(local_6,10) per step, where local_6 = budget/5 steps
-    down by 0x32 (FUN_3319_01fe:59,75-83).  Confined to the scatter box."""
-    r = eff_radius(state, proj.weapon)
-    budget = int(abs(proj.weapon.blast)) * 10            # d506 = blast*10 (FUN_3319_0516:14)
-    # 15 random scatter offsets (cycled 0..14), within the blast box (d508/d526)
-    n = proj.weapon.params.get("scatter", 15)
-    offsets = [(state.rng.pick(int(2 * r) + 1) - int(r),
-                state.rng.pick(int(2 * r) + 1) - int(r)) for _ in range(n)]
-    # NO central blast: FUN_3319_0516 goes straight to the scatter chain.  All
-    # damage comes from the bounded flame chain.  The chain SEEDS at the bomb's
-    # own impact point (DAT_5f38_e1e4/e1e6) then cycles the scatter offsets, so
-    # the first flame lands where the bomb hit and subsequent flames scatter.
-    flame_r = max(8, r * 0.3)
-    chain = [(0, 0)] + offsets
-    i = 0
-    local_6 = budget // 5                                # FUN_3319_01fe:59
-    while local_6 > 0:
-        ox, oy = chain[i % len(chain)]
-        sx, sy = int(x + ox), int(y + oy)
-        # multi-colour flame sub-explosion (carves crater + radial damage)
-        damage.explode(state, sx, sy, flame_r)
-        # plus the per-step flat charge dmg = min(local_6, 10) applied AT the
-        # flame point (FUN_4912_04b2 at DAT_5f38_e1e4/e1e6 = the sub-explosion
-        # coordinate, :82), gated to a tank standing on that flame cell -- not
-        # the global nearest, which would reach across the map.
-        tk = _nearest_tank(state, sx, sy)
-        if tk is not None and math.hypot(tk.x - sx, tk.y - sy) <= flame_r:
-            dmg = local_6 if local_6 <= 10 else 10       # min(local_6, 10)
-            damage.apply_tank_damage(state, tk, dmg)
-        local_6 -= 0x32                                  # :75 step -50
-        i += 1
+    low, high = FUNKY_RADII
+    r = (low + high) / 2 * state.explosion_scale
+    _funky_blast(state, x, y, r)
+    gravity = C.EFF_GRAVITY_FACTOR * state.cfg.GRAVITY
+    vy = math.sqrt(2 * gravity * FUNKY_RISE * state.h)
+    spread = int(FUNKY_SPREAD * state.h)
+    state.arcs = []
+    for n in range(1, FUNKY_BOMBLETS + 1):
+        weapon = _single_warhead(proj.weapon)
+        weapon.behavior = "bomblet"
+        weapon.blast = low + state.rng.pick(high - low + 1)
+        top = state.rng.pick(2 * spread + 1) - spread       # reached after vy / gravity seconds
+        child = Projectile(proj.owner, weapon, x, y, top * gravity / vy if vy else 0.0, vy)
+        arc = [(int(x), int(y))]
+        # It cannot hit anything until it is out of the first blast, or all six would
+        # go off at once inside the tank that the bomb hit.
+        child.state.update(windless=True, bomblet=n, arc=arc, leaving=(x, y, r))
+        state.arcs.append(arc)
+        state.projectiles.append(child)
 
 
-def _nearest_tank(state, x, y):
-    # Distance to the tank's stored base coordinate (t.x, t.y) -- the same
-    # reference damage._tank_center uses, matching the binary's single
-    # (+0x0e,+0x10) struct coord (no -4 body offset; see damage._tank_center).
-    best, bd = None, 1e9
-    for t in state.tanks:
-        if t.alive:
-            d = math.hypot(t.x - x, t.y - y)
-            if d < bd:
-                best, bd = t, d
-    return best
+def _det_bomblet(state, proj, x, y):
+    _funky_blast(state, x, y, eff_radius(state, proj.weapon))
 
 
 def _det_napalm(state, proj, x, y):
@@ -345,6 +336,7 @@ def _det_plasma_laser(state, proj, x, y):
 _DETONATORS = {
     "explosive": _det_explosive,
     "funky": _det_funky,
+    "bomblet": _det_bomblet,      # thrown out by the Funky Bomb
     "napalm": _det_napalm,
     "dirt_sphere": _det_dirt_sphere,
     "dirt_slump": _det_dirt_slump,
