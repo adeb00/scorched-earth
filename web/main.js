@@ -27,6 +27,17 @@ function forget(key) {
   remember();
 }
 
+// Tells the server who we are, so that friends can invite us.  Made when the first game is
+// opened and kept secret: whoever has it is this person.
+let secret = localStorage.getItem("me");
+function whoAmI() {
+  if (!secret) {
+    secret = [...crypto.getRandomValues(new Uint8Array(24))].map((n) => n.toString(16).padStart(2, "0")).join("");
+    localStorage.setItem("me", secret);
+  }
+  return secret;
+}
+
 // ------------------------------------------------------------------- helpers
 function make(tag, props = {}, ...children) {
   const node = Object.assign(document.createElement(tag), props);
@@ -76,7 +87,7 @@ function connect(first) {
   ws.onopen = () => {
     retry = 0;
     $("offline").hidden = true;
-    ws.send(JSON.stringify(hello.type === "resume" ? { ...hello, seen: current?.seen } : hello));
+    ws.send(JSON.stringify({ ...hello, me: whoAmI(), ...(hello.type === "resume" && { seen: current?.seen }) }));
   };
   // Unpacking land takes a moment, so keep messages in the order they came.
   ws.onmessage = (event) => {
@@ -132,6 +143,12 @@ function receive(msg) {
     lobby = msg;
     current.code = msg.code;
     showLobby();
+    if (inviting()) send({ type: "friends" });
+  } else if (msg.type === "friends") {
+    const no = msg.friends.find((f) => f.state === "declined" && friends.some((o) => o.id === f.id && o.state === "invited"));
+    friends = msg.friends;
+    if (inviting()) redoSheet();
+    if (no) toast(`${no.name} can't join this game`);
   } else if (msg.type === "gone") {
     if (current) forget(current.key);
     leave();
@@ -153,6 +170,7 @@ function receive(msg) {
     else if (!game) {
       invite("");                     // that game is full, started or gone
       disconnect();
+      listGames();
     }
   } else if (msg.type === "game" && !sameGame(msg)) {
     lobby = null;
@@ -689,9 +707,10 @@ function quit() {
 }
 
 // A link to copy or share.  Phones only allow the share menu on https pages.
-function linkSheet(title, text, hash) {
+function linkSheet(title, text, hash, first = () => []) {
   const url = `${location.origin}/#${hash}`;
   sheet(title, () => [
+    ...first(),
     make("p", { textContent: text }),
     make("input", { value: url, readOnly: true, ariaLabel: "Link", onclick: (e) => e.target.select() }),
     make("button", { textContent: "Copy link", onclick: async (e) => {
@@ -836,14 +855,26 @@ function invite(code) {
   $("create").classList.toggle("go", !code);
 }
 
-// Ask the server how each saved game is doing.
-function listGames() {
-  if (!mine.length) return $("mine").replaceChildren();
+// Ask the server how each saved game is doing and who invites us.
+function listGames(more = {}) {
+  if (!mine.length && !secret) return $("mine").replaceChildren();
   const ws = new WebSocket(address);
-  ws.onopen = () => ws.send(JSON.stringify({ type: "mine", keys: mine.map((g) => g.key) }));
+  ws.onopen = () => ws.send(JSON.stringify({ type: "mine", keys: mine.map((g) => g.key), me: secret, ...more }));
   ws.onmessage = (event) => {
-    const { games } = JSON.parse(event.data);
+    const { games, invitations } = JSON.parse(event.data);
     ws.close();
+    $("create").classList.toggle("go", !invitation && !invitations.length);
+    $("invitations").replaceChildren(...invitations.map(({ code, from, names }) => {
+      const others = names.filter((name) => name !== from);
+      return make("div", {},
+        make("p", {}, make("strong", { textContent: from }), ` invites you to a game${others.length ? ` with ${others.join(", ")}` : ""}.`),
+        make("div", { className: "row" },
+          make("button", { textContent: "Join", className: "go", onclick: () => {
+            hideBarsOnPhone();
+            join(code);
+          } }),
+          make("button", { textContent: "No thanks", onclick: () => listGames({ decline: code }) })));
+    }));
     mine = mine.filter((g) => games.some((o) => o.key === g.key));
     remember();
     const order = ["you", "lobby", "others", "over"];
@@ -943,8 +974,41 @@ function showLobby() {
 $("invite").onclick = () => {
   current.shared = true;
   remember();
-  linkSheet("Invite friends", `Send this link, or let them type the code ${lobby.code}.`, lobby.code);
+  openInvite();
 };
+let friends = [];                     // people we have played with, for the open lobby
+const INVITE = "Invite friends";
+const inviting = () => lobby && $("sheet").open && $("sheet").querySelector("h1").textContent === INVITE;
+function openInvite() {
+  friends = [];
+  linkSheet(INVITE, `Send this link, or let them type the code ${lobby.code}.`, lobby.code, friendList);
+  send({ type: "friends" });
+}
+function friendList() {
+  if (!friends.length) return [make("p", { textContent: "After you have played with somebody, you can invite them here without a link." })];
+  const full = lobby.players.length > lobby.opponents.filter((kind) => kind === HUMAN).length;
+  const notes = { invited: "Invited", declined: "Can't join", joined: "Joined" };
+  return [
+    make("p", { textContent: full ? `Every place is taken.${lobby.you === 0 ? " Add a human opponent to invite somebody." : ""}`
+      : "Tap a name to invite them. They see it when they open the game." }),
+    ...friends.map((f) => make("div", { className: "friend" },
+      make("button", { disabled: full || !!f.state, onclick: () => send({ type: "invite", person: f.id }) },
+        make("strong", { textContent: f.name }), make("b", { textContent: notes[f.state] ?? playedWhen(f.time) })),
+      make("button", { textContent: "✕", ariaLabel: `Remove ${f.name} from this list`, onclick: () => sheet(`Remove ${f.name}?`, () => [
+        make("p", { textContent: "You can't invite each other until you play together again." }),
+        make("button", { textContent: "Remove", className: "go", onclick: () => {
+          send({ type: "unfriend", person: f.id });
+          openInvite();
+        } }),
+        make("button", { textContent: "Keep", onclick: openInvite }),
+      ]) }))),
+    make("h2", { textContent: "Somebody new" }),
+  ];
+}
+function playedWhen(time) {
+  const days = Math.floor((Date.now() / 1000 - time) / 86400);
+  return days < 1 ? "Played today" : days < 2 ? "Played yesterday" : `Played ${days} days ago`;
+}
 $("start").onclick = () => send({ type: "start" });
 // Only started games are kept, so Back gives this one up.  Ask first when friends would notice.
 $("lobby-back").onclick = () => {
@@ -990,6 +1054,7 @@ findCamera();
 $("home-tip").hidden = navigator.standalone !== false || document.fullscreenEnabled;
 for (const kind of ["pointerup", "click", "keydown"]) addEventListener(kind, wakeSound);
 document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && !$("setup").hidden) listGames();
   if (!document.hidden && socket?.readyState === WebSocket.CLOSED && game) connect(hello);
 });
 // After a day of absence your turns are skipped until you touch the screen again.

@@ -17,7 +17,7 @@ from scorch.tank_icons import tank_icon_mobile
 from scorch.turns import TurnError
 from server import app as server_app
 from server.rooms import COMPUTER_NAMES, MAX_NAME, TURN_SECONDS, Room
-from server.store import KEEP_LOBBY_SECONDS, KEEP_REPLAYS, KEEP_SECONDS, TOP, Store
+from server.store import KEEP_LOBBY_SECONDS, KEEP_PEOPLE_SECONDS, KEEP_REPLAYS, KEEP_SECONDS, TOP, Store
 
 NEW = {"type": "create", "name": "Ann", "icon": 3, "opponents": [6, 4], "rounds": 1,
        "cash": 50000}
@@ -475,6 +475,89 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
     async def admin(self, path="/admin.json", password="sécret"):
         return await self.client.get(path, auth=BasicAuth("", password, "utf-8"))
 
+    async def mine(self, me, **more):
+        ws = await self.enter(type="mine", keys=[], me=me, **more)
+        return [(i["code"], i["from"], i["names"]) for i in (await self.until(ws, "mine"))["invitations"]]
+
+    async def play_together(self, ann, bob):
+        """A started game, so that these two can invite each other."""
+        ws, _, code = await self.create(opponents=[0], me=ann)
+        other = await self.enter(type="join", code=code, name="Bob", icon=1, me=bob)
+        await self.until(other, "lobby")
+        await ws.send_json({"type": "start"})
+        await self.until(ws, "status")
+
+    async def test_people_who_played_together_can_invite_each_other(self):
+        me, bob, eve = "ann" * 9, "bob" * 9, "eve" * 9
+        await self.play_together(me, bob)
+        await self.create(me=eve, name="Eve")
+        ann, _, code = await self.create(opponents=[0, 0], me=me)
+
+        async def ask(**msg):
+            await ann.send_json(msg)
+            return (await self.until(ann, "friends"))["friends"]
+        (friend,) = await ask(type="friends")
+        self.assertEqual((friend["name"], friend["icon"], friend["state"]), ("Bob", 1, None))
+        for person in (friend["id"] + 1, 999, None, "1", True):            # Eve is a stranger
+            await ann.send_json({"type": "invite", "person": person})
+            await self.until(ann, "error")
+        self.assertEqual(await self.mine(bob), [])
+        self.assertEqual((await ask(type="invite", person=friend["id"]))[0]["state"], "invited")
+        self.assertEqual(await self.mine(bob), [(code, "Ann", ["Ann"])])
+        self.assertEqual((await self.mine(eve), await self.mine(None), await self.mine("short")), ([], [], []))
+
+        await self.mine(eve, decline=code)                                  # not hers to refuse
+        self.assertEqual(len(await self.mine(bob)), 1)
+        self.assertEqual(await self.mine(bob, decline=code), [])
+        self.assertEqual((await self.until(ann, "friends"))["friends"][0]["state"], "declined")
+        await ask(type="invite", person=friend["id"])                       # does not ask again
+        self.assertEqual(await self.mine(bob), [])
+        self.assertEqual(await self.mine(bob, decline="nonsense"), [])
+
+        ws = await self.enter(type="join", code=code, name="Bobby", icon=2, me=bob)
+        await self.until(ws, "lobby")
+        (friend,) = await ask(type="friends")
+        self.assertEqual((friend["name"], friend["state"]), ("Bobby", "joined"))
+        data = Path(self.database).read_bytes() + Path(self.database + "-wal").read_bytes()
+        self.assertNotIn(bob.encode(), data)
+
+    async def test_invitations_end_with_the_game_or_the_friendship(self):
+        me, bob = "ann" * 9, "bob" * 9
+        await self.play_together(me, bob)
+        ann, _, code = await self.create(opponents=[0], me=me)
+        await ann.send_json({"type": "friends"})
+        person = (await self.until(ann, "friends"))["friends"][0]["id"]
+        await ann.send_json({"type": "invite", "person": person})
+        await self.until(ann, "friends")
+        cy = await self.enter(type="join", code=code, name="Cy", icon=1)     # an old page, without a secret
+        await self.until(cy, "lobby")
+        self.assertEqual(await self.mine(bob), [])                           # full
+        await cy.send_json({"type": "friends"})
+        self.assertEqual((await self.until(cy, "friends"))["friends"], [])
+        await ann.send_json({"type": "invite", "person": person})
+        self.assertIn("every place", (await self.until(ann, "error"))["text"])
+        await cy.send_json({"type": "quit"})
+        while len((await self.until(ann, "lobby"))["players"]) > 1:
+            pass
+        self.assertEqual(len(await self.mine(bob)), 1)
+        await ann.send_json({"type": "unfriend", "person": person})
+        self.assertEqual((await self.until(ann, "friends"))["friends"], [])
+        self.assertEqual(await self.mine(bob), [])
+        await ann.send_json({"type": "invite", "person": person})
+        self.assertIn("played with", (await self.until(ann, "error"))["text"])
+
+    async def test_games_from_before_there_were_people_make_friends_too(self):
+        ann, ann_key, code = await self.create(opponents=[0])
+        bob = await self.enter(type="join", code=code, name="Bob", icon=1)
+        bob_key = (await self.until(bob, "key"))["key"]
+        await ann.send_json({"type": "start"})
+        await self.until(ann, "status")
+        for key, me in ((ann_key, "ann" * 9), (bob_key, "bob" * 9)):
+            await self.until(await self.enter(type="resume", key=key, me=me), "status")
+        ws, *_ = await self.create(opponents=[0], me="ann" * 9)
+        await ws.send_json({"type": "friends"})
+        self.assertEqual([f["name"] for f in (await self.until(ws, "friends"))["friends"]], ["Bob"])
+
     async def test_admin_sees_all_games(self):
         self.assertEqual((await (await self.admin()).json())["games"], [])
         _, _, lobby = await self.create(opponents=[0, 6])
@@ -620,6 +703,27 @@ class StoreTests(unittest.TestCase):
             store = Store(path)
             self.assertEqual(self.names(store), [(1, "Ann", 100)])
             store.db.close()
+
+    def test_people_have_a_number_of_their_own(self):
+        store = Store(":memory:")
+        ann, bob = store.enrol("a", "Ann", 1), store.enrol("b", "Bob", 2)
+        with store.db:                                          # a second phone, as a login would add
+            store.db.execute("INSERT INTO devices VALUES ('a2', ?)", (ann,))
+        self.assertEqual((store.enrol("a2", "Anna", 3), store.person("a"), store.person("x")), (ann, ann, None))
+        room = Room.create(dict(NEW, opponents=[0]), "k", "AAAAA")
+        room.seats[0]["person"] = ann
+        room.seats.append({"key": "l", "name": "Bob", "icon": 1, "person": bob})
+        game = store.add(room)
+        store.meet(store.load(game))
+        self.assertEqual([f["name"] for f in store.friends(bob, game)], ["Anna"])
+        self.assertTrue(store.invite(ann, bob, game))
+        store.delete(game)
+        self.assertEqual(store.invitations(bob), [])
+        later = time.time() + KEEP_PEOPLE_SECONDS + 60
+        store.person("a", later)
+        store.clean(later)
+        self.assertEqual((store.person("a", later), store.person("b"), store.friends(ann, 0)), (ann, None, []))
+        self.assertGreater(store.enrol("b", "Bob", 2), bob)     # numbers are not used again
 
     def test_old_games_and_replays_are_deleted(self):
         store = Store(":memory:")

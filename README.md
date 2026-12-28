@@ -95,6 +95,11 @@ On Android the game goes full screen when you start or join one. On an iPhone, a
 Home Screen for that. Links still open in the iPhone's browser, so to join from the Home Screen,
 tap Join game and type the code or paste the link.
 
+After you have played with somebody, you can invite them without a link: tap Invite before the
+game starts, then their name. They see it on the start screen the next time they open the game.
+There are no accounts. Each phone keeps a secret that tells the server who it is, so another
+browser, or the Home Screen version on an iPhone, counts as a different player.
+
 Computer players say something before every shot and when they are destroyed, with the
 lines of the original game. To change them, edit `scorch/talk1.cfg` (attack) and
 `scorch/talk2.cfg` (last words), one line each.

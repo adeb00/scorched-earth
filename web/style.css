@@ -45,6 +45,11 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 #code::placeholder { text-transform: none; letter-spacing: 0; }
 #lobby-me { flex: 1; min-width: 0; display: flex; align-items: center; gap: 4px; } #lobby-me canvas { flex: none; }
 #lobby-me span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#invitations > div { margin-bottom: 12px; } #invitations p { margin: 0 0 6px; }
+#invitations .row button { flex: 1; }
+.friend { display: flex; gap: 6px; } .friend button { min-height: 48px; }
+.friend button:first-child { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; text-align: left; }
+.friend strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .friend b { white-space: nowrap; font-size: 14px; }
 #mine button { width: 100%; display: flex; align-items: center; gap: 8px; text-align: left; margin-bottom: 6px; }
 #mine span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #mine b { color: var(--mark); font-weight: 600; white-space: nowrap; } #mine small { color: var(--soft); white-space: nowrap; font-size: 14px; }
