@@ -50,6 +50,11 @@ class Store:
                     _, used, room = self.look(room_id)
                     if room:
                         self._add_highscores(room, used)
+        elif not self._one("SELECT 1 FROM pragma_table_info('highscores') WHERE name = 'cash'"):
+            with self.db:                            # made before the starting cash was kept
+                self.db.execute("ALTER TABLE highscores ADD COLUMN cash INTEGER NOT NULL DEFAULT 0")
+                self.db.execute("UPDATE highscores SET cash = IFNULL((SELECT json_extract(info, '$.settings.cash')"
+                                " FROM games WHERE games.code = highscores.code), 0)")
 
     def _add_highscores(self, room, now):
         """Remember the scores of a finished game.  Doing it again changes nothing."""
@@ -57,7 +62,8 @@ class Store:
         rows = [(room.code, name, score, rounds, cash, people, computers, now)
                 for name, score, people, computers in room.highscores()]
         if rows:
-            self.db.executemany("INSERT OR IGNORE INTO highscores VALUES (?, ?, ?, ?, ?, ?, ?, ?)", rows)
+            self.db.executemany("INSERT OR IGNORE INTO highscores (code, name, score, rounds, cash, people,"
+                                " computers, time) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", rows)
             self.db.execute("DELETE FROM highscores WHERE rounds = ? AND rowid NOT IN (SELECT rowid"
                             " FROM highscores WHERE rounds = ? ORDER BY score DESC, time LIMIT ?)",
                             (rounds, rounds, TOP))

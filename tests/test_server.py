@@ -730,6 +730,27 @@ class StoreTests(unittest.TestCase):
             store.add(finished(f"CODE{n}", {"Ann": n}))
         self.assertEqual([s["score"] for s in store.highscores()], list(range(TOP + 3, 3, -1)))
 
+    def test_highscores_from_before_the_starting_cash_was_kept(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = str(Path(folder) / "rooms.sqlite3")
+            store = Store(path)
+            store.add(finished("OLD", {"Ann": 700}, cash=200000))
+            with store.db:
+                store.db.execute("DROP TABLE highscores")
+                store.db.execute("CREATE TABLE highscores (code TEXT, name TEXT, score INTEGER NOT NULL,"
+                                 " rounds INTEGER NOT NULL, people INTEGER NOT NULL, computers INTEGER NOT NULL,"
+                                 " time REAL NOT NULL, PRIMARY KEY (code, name))")
+                store.db.executemany("INSERT INTO highscores VALUES (?, ?, ?, 1, 1, 1, 5)",
+                                     [("OLD", "Ann", 700), ("GONE", "Bob", 600)])
+            store.db.close()
+            for _ in range(2):                       # the second start has nothing to change
+                store = Store(path)
+                self.addCleanup(store.db.close)
+            store.add(finished("NEW", {"Cat": 500}, cash=50000))
+            self.assertEqual([(s["name"], s["score"], s["cash"], s["people"], s["computers"])
+                              for s in store.highscores()],
+                             [("Ann", 700, 200000, 1, 1), ("Bob", 600, 0, 1, 1), ("Cat", 500, 50000, 0, 1)])
+
     def test_games_finished_before_there_were_highscores_count(self):
         with tempfile.TemporaryDirectory() as folder:
             path = str(Path(folder) / "rooms.sqlite3")
