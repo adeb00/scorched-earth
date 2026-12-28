@@ -657,7 +657,7 @@ $("menu").onclick = () => sheet("Menu", () => [
   ]) }),
   make("p", { textContent: "Going back to the start screen keeps your place. If others are waiting for you, you have a day to come back." }),
   document.fullscreenEnabled || navigator.standalone ? null :
-    make("p", { textContent: "For full screen on iPhone: tap Share, then Add to Home Screen." }),
+    make("p", { textContent: "For full screen on iPhone: tap Share, then Add to Home Screen. To continue this game there, copy the link under Play on another device and paste it under Join game." }),
 ]);
 
 async function fullScreen() {
@@ -817,6 +817,9 @@ let invitation = "";
 function invite(code) {
   invitation = code;
   $("invited").hidden = !code;
+  // An iPhone opens links in the browser, even with the game on the Home Screen.
+  $("invited-home").hidden = !code || navigator.standalone !== false;
+  $("invited-home").textContent = `Do you play from your Home Screen? Open the game there, tap Join game and type ${code}.`;
   $("invited").parentElement.classList.toggle("invited", !!code);
   $("to-join").textContent = code ? `Join game ${code}` : "Join game";
   $("to-join").classList.toggle("go", !!code);
@@ -870,10 +873,11 @@ $("to-join").onclick = () => {
 $("enter-back").onclick = () => setup();
 $("join").onsubmit = (event) => {
   event.preventDefault();
-  const code = $("code").value.trim().toUpperCase();
+  const code = $("code").value.trim().split("#").pop();   // A pasted link has the code after the #.
   if (!code) return toast("Type the code your friend gave you.");
   $("code").blur();
-  join(code);
+  if (code.startsWith("key=")) takeOver(code.slice(4));
+  else join(code.toUpperCase());
 };
 
 // --------------------------------------------------------------------- lobby
@@ -973,18 +977,18 @@ addEventListener("pointerdown", () => {
 });
 setInterval(() => game && !replay && !$("battle").hidden && info(), 30000);
 
+function takeOver(key) {
+  if (!mine.some((g) => g.key === key)) mine.push({ key });
+  remember();
+  resume(key);
+}
 // Links look like /#ABCDE (join a game) or /#key=... (take over from another device).
 function openLink() {
   const link = location.hash.slice(1);
   if (!link) return;
   history.replaceState(null, "", location.pathname);
   if (game || lobby) leave();
-  if (link.startsWith("key=")) {
-    const key = link.slice(4);
-    if (!mine.some((g) => g.key === key)) mine.push({ key });
-    remember();
-    return resume(key);
-  }
+  if (link.startsWith("key=")) return takeOver(link.slice(4));
   const known = mine.find((g) => g.code === link.toUpperCase());
   if (known) return resume(known.key);
   invite(link.slice(0, 5).toUpperCase());
