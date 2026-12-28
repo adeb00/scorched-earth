@@ -119,6 +119,13 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--mark); outl
 }
 
 #shop-cash { font-size: 26px; color: var(--mark); }
+/* The open tab runs into the goods below it: same background, and no line between them. */
+#shop .bar { border-bottom: 0; }
+.tabs { flex: none; display: flex; gap: 6px; padding: 2px var(--r) 0 var(--l); background: var(--panel);
+  box-shadow: inset 0 -1px var(--line); }
+.tabs button { flex: 1; font-size: 24px; color: var(--soft); border-bottom-color: var(--line); }
+.tabs [aria-selected="true"] { color: var(--mark); background: var(--ground); border-top: 3px solid var(--mark);
+  border-bottom-color: var(--ground); }
 #goods { flex: 1; overflow-y: auto; display: grid; gap: 6px; align-content: start;
   grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); padding: 6px var(--r) calc(6px + var(--b)) var(--l); }
 #goods > .note { grid-column: 1 / -1; margin: 0; font-size: 20px; }

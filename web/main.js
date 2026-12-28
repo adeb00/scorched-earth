@@ -661,18 +661,7 @@ function gear() {
     list.push(row(null, "◀ Left", "", act({ do: "move", dir: -1, steps: 5 })));
     list.push(row(null, "Right ▶", "", act({ do: "move", dir: 1, steps: 5 })));
   }
-  list.push(make("h2", { textContent: "Give up" }));
-  list.push(row(null, "Retreat from this round", "", () => {
-    sheet("Retreat?", () => [
-      make("p", { textContent: "Your tank leaves this round. You earn nothing more, but nobody scores for destroying you." }),
-      make("button", { textContent: "Retreat", className: "go", onclick: () => {
-        fired = send({ type: "gear", do: "retreat" });
-        controls();
-        $("sheet").close();
-      } }),
-      make("button", { textContent: "Keep fighting", onclick: () => sheet("Gear", gear) }),
-    ]);
-  }));
+  if (list.length === 1) list.push(make("p", { className: "note", textContent: "You have no gear. You can buy it in the shop between rounds." }));
   return list;
 }
 
@@ -687,6 +676,7 @@ $("menu").onclick = () => sheet("Menu", () => [
     $("sheet").close();
   } }),
   document.fullscreenEnabled ? make("button", { textContent: document.fullscreenElement ? "Leave full screen" : "Full screen", onclick: fullScreen }) : null,
+  make("button", { textContent: "Retreat from this round", disabled: !aim || fired, onclick: retreat }),
   make("button", { textContent: "Back to start screen", onclick: leave }),
   make("button", { textContent: "Play on another device", onclick: moveDevice }),
   make("button", { textContent: "Quit for good", onclick: () => sheet("Quit for good?", () => [
@@ -697,6 +687,17 @@ $("menu").onclick = () => sheet("Menu", () => [
   make("p", { textContent: "Going back to the start screen keeps your place. If others are waiting for you, you have a day to come back." }),
   document.fullscreenEnabled || navigator.standalone ? null :
     make("p", { textContent: "For full screen on iPhone: tap Share, then Add to Home Screen. To continue this game there, copy the link under Play on another device and paste it under Join game." }),
+]);
+
+// Only possible in your own turn.
+const retreat = () => sheet("Retreat?", () => [
+  make("p", { textContent: "Your tank leaves this round. You earn nothing more, but nobody scores for destroying you." }),
+  make("button", { textContent: "Retreat", className: "go", onclick: () => {
+    fired = send({ type: "gear", do: "retreat" });
+    controls();
+    $("sheet").close();
+  } }),
+  make("button", { textContent: "Keep fighting", onclick: () => $("sheet").close() }),
 ]);
 
 async function fullScreen() {
@@ -762,8 +763,7 @@ function leave() {
 // ---------------------------------------------------------- shop and rankings
 function shop() {
   $("shop-cash").textContent = money(status.cash);
-  $("shop-weapons").classList.toggle("on", tab === "weapons");
-  $("shop-gear").classList.toggle("on", tab === "gear");
+  for (const name of ["weapons", "gear"]) $(`shop-${name}`).ariaSelected = String(tab === name);
   const others = status.waiting.filter((i) => i !== game.you);
   $("shop-done").textContent = status.ready ? "Keep shopping" : people() > 1 ? "I'm ready" : "Start round";
   $("shop-done").classList.toggle("go", !status.ready);

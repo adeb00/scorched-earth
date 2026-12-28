@@ -108,11 +108,13 @@
 <main id="shop" class="screen" hidden>
   <header class="bar">
     <h1>Shop</h1><span id="shop-cash"></span>
-    <button id="shop-weapons" class="tab">Weapons</button>
-    <button id="shop-gear" class="tab">Gear</button>
     <button id="shop-done" class="go">Start round</button>
   </header>
-  <div id="goods"></div>
+  <div class="tabs" role="tablist">
+    <button id="shop-weapons" role="tab" aria-controls="goods">Weapons</button>
+    <button id="shop-gear" role="tab" aria-controls="goods">Gear</button>
+  </div>
+  <div id="goods" role="tabpanel"></div>
 </main>
 
 <main id="ranks" class="screen" hidden>
