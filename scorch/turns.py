@@ -138,12 +138,16 @@ def play_turn(gs):
         frames = []
         sounds = gs.__dict__.pop("pending_sounds", [])
         acted = gs.phase != TURN_START
-        tail = 0
+        tail = noted = 0
         while True:
             if len(frames) >= MAX_TURN_FRAMES:
                 raise RuntimeError("turn did not finish")
             before = gs.phase
             sounds += _record_sounds(lambda: gs.update(1 / FPS))
+            if gs.hits and len(gs.hits) != noted:
+                # Now, because at its next turn a tank raises a new shield.
+                noted = len(gs.hits)
+                gs.left = {hit[0]: (gs.tanks[hit[0]].health, gs.tanks[hit[0]].shield_hp) for hit in gs.hits}
             current = picture(gs)
             frame = {k: v for k, v in current.items() if v != previous[k]}
             patch = _land_changes(grid, gs.terrain.grid)
@@ -174,7 +178,8 @@ def take_log(gs):
     """What happened since the last call, for the shot log.  None if nothing did.
 
     Holds the shot as it was fired (or {"player", "retreat"}), where it `land`ed and
-    all damage in `hits`, added up per tank and cause: "shot", "fall" or "lightning"."""
+    all damage in `hits`, added up per tank and cause: "shot", "fall" or "lightning".
+    `left` is what every tank that was hit had after the last hit: [player, health, shield]."""
     shot, hits, last = gs.shot, {}, {}
     for player, cause, health, shield in gs.hits or ():
         hit = hits.setdefault((player, cause), {"player": player, "cause": cause,
@@ -189,9 +194,12 @@ def take_log(gs):
     if not shot and not hits:
         return None
     entry = {**(shot or {"player": None}), "hits": list(hits.values())}
+    if gs.left:
+        entry["left"] = [[i, *values] for i, values in sorted(gs.left.items())]
     if shot and gs.last_landing and "weapon" in shot \
             and weapons.ITEMS[shot["weapon"]].behavior not in _NOT_FLYING:
         entry["land"] = gs.last_landing
+    gs.left = None
     return _plain(entry)
 
 

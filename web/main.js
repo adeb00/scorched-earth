@@ -585,12 +585,19 @@ function logLine(shot) {
   const results = [damageText(retreat ? "Blast" : "Hit", by("shot"), player, Infinity),
     damageText("Fall", by("fall"), player, Infinity), damageText("Lightning", by("lightning"), player, Infinity)].filter(Boolean);
   if (!results.length && weapon != null) results.push("No damage");
+  // What the tanks that were hit have left.  Shots from before this was kept have no `left`.
+  const left = (shot.left || []).filter(([, health]) => health > 0).map(([i, health, shield]) => {
+    const lost = shot.hits.some((hit) => hit.player === i && hit.shield);
+    return `${i === game.you ? "You" : game.players[i].name}: ${Math.round(health)} health${
+      shield > 0 ? `, ${Math.round(shield)} shield` : lost ? ", no shield" : ""} left`;
+  });
   const aim = weapon == null ? [] : [angleText(angle), power != null && `power ${power}`,
     wind ? `wind ${wind > 0 ? `${wind} →` : `← ${-wind}`}` : "no wind"].filter(Boolean);
   return make("article", {}, make("small", { textContent: `#${shot.turn}` }), colour, make("strong", { textContent: who }),
     retreat ? " retreated" : weapon != null ? ` ${art.items[weapon].name}` : "",
     aim.length ? make("p", { textContent: aim.join(", ") }) : null,
-    ...results.map((text) => make("p", { className: text === "No damage" ? "" : "hit", textContent: text })));
+    ...results.map((text) => make("p", { className: text === "No damage" ? "" : "hit", textContent: text })),
+    ...left.map((text) => make("p", { textContent: text })));
 }
 
 // -------------------------------------------------------------------- sheets

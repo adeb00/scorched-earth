@@ -103,6 +103,7 @@ class GameState:
     struck = False                     # damage done right now comes from lightning
     lightning_hits = ()                # what it did in this update: (player, health, shield)
     # For the shot log (turns.take_log).  Damage is only kept once `hits` is a list.
+    left = None                        # {player: (health, shield)} after the last damage
     spared = None                      # a tank that the blast going off now does not harm
     hits = None                        # damage so far: (player, cause, health, shield)
     shot = None                        # the last shot, as it was fired

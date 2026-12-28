@@ -171,6 +171,17 @@ class TurnTests(unittest.TestCase):
         self.assertEqual(sum(h["shield"] for h in turns.take_log(gs)["hits"]), 150 - me.shield_hp)
         self.assertLess(me.shield_hp, 150)
 
+    def test_shot_log_tells_what_is_left(self):
+        def shield(gs):
+            for t in gs.tanks:
+                t.shield_hp, t.shield_item = 30, weapons.SLOT_SHIELD
+                t.inventory[weapons.SLOT_SHIELD] = 1             # raised at its next turn
+        gs, me, _, _ = self.fire("Baby Nuke", 90, 300, setup=shield)
+        entry = turns.take_log(gs)
+        lost = sum(h["health"] for h in entry["hits"] if h["player"] == me.player_index)
+        self.assertIn([me.player_index, max(0, 100 - lost), 0], entry["left"])
+        self.assertEqual({i for i, *_ in entry["left"]}, {h["player"] for h in entry["hits"]})
+
     def test_saving_with_talking_tanks_and_changing_wind(self):
         self.check_saving(3, TALKING_TANKS="ALL", CHANGING_WIND="ON")
 

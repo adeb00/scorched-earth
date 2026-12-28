@@ -259,14 +259,22 @@ export class Field {
     this.ctx.fill();
   }
 
-  // What a tank just lost, rising above its name.
+  // What a tank just lost, rising above its name: its shield in blue, its health in red.
   damage({ health, shield, at }, tank, talking) {
     const age = (performance.now() - at) / HIT_TIME;
     if (age > 1) return;
     this.ctx.globalAlpha = Math.min(1, (1 - age) * 3);
     const up = 34 + (talking ? 42 : 16) / this.scale + 14 * age;
-    const text = Math.round(health || shield);
-    this.label(`−${text}`, tank, up, health ? "#ff8a70" : "#78c8ff", 26);
+    const size = 26, parts = [[shield, "#78c8ff"], [health, "#ff8a70"]]
+      .map(([lost, colour]) => [`−${Math.round(lost)}`, colour]).filter(([text]) => text !== "−0");
+    this.ctx.font = `${size / this.scale}px ${FONT}`;
+    const gap = 8 / this.scale, widths = parts.map(([text]) => this.ctx.measureText(text).width);
+    const half = (widths.reduce((sum, w) => sum + w, 0) + gap * (parts.length - 1)) / 2 + 2;
+    let x = Math.min(this.w - half, Math.max(half, tank.x)) - half + 2;       // next to each other
+    parts.forEach(([text, colour], i) => {
+      this.label(text, { x: x + widths[i] / 2, y: tank.y }, up, colour, size);
+      x += widths[i] + gap;
+    });
     this.ctx.globalAlpha = 1;
   }
 
