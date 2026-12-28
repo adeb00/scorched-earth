@@ -101,6 +101,10 @@ class Store:
                 self.db.execute("UPDATE people SET name = ?, icon = ? WHERE id = ?", (name, icon, person))
         return person
 
+    def rename(self, person, name):
+        with self.db:
+            self.db.execute("UPDATE people SET name = ? WHERE id = ? AND name != ?", (name, person, name))
+
     def meet(self, room):
         """Everybody in this game can invite each other from now on."""
         people = {s["person"] for s in room.seats if s.get("person")}

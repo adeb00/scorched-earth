@@ -164,6 +164,9 @@ class Game:
         """Games this person can still join because somebody asked them."""
         me = secret_of(msg)
         person = me and self.store.person(me)
+        name = msg.get("name")
+        if person and isinstance(name, str) and name.strip():      # friends see a new name at once
+            self.store.rename(person, clean_name(name))
         found = []
         for room_id, sender in self.store.invitations(person)[:MAX_MINE] if person else []:
             try:

@@ -521,6 +521,17 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
         data = Path(self.database).read_bytes() + Path(self.database + "-wal").read_bytes()
         self.assertNotIn(bob.encode(), data)
 
+    async def test_friends_see_a_new_name_at_once(self):
+        me, bob = "ann" * 9, "bob" * 9
+        await self.play_together(me, bob)
+        ws, *_ = await self.create(opponents=[0], me=me)
+        for name, seen in (("Bobby", "Bobby"), ("  ", "Bobby"), (None, "Bobby"), (7, "Bobby"),
+                           ("B" * 50, "B" * MAX_NAME)):
+            await self.mine(bob, name=name)
+            await self.mine("eve" * 9, name="Eve")                  # nobody the server knows
+            await ws.send_json({"type": "friends"})
+            self.assertEqual([f["name"] for f in (await self.until(ws, "friends"))["friends"]], [seen])
+
     async def test_invitations_end_with_the_game_or_the_friendship(self):
         me, bob = "ann" * 9, "bob" * 9
         await self.play_together(me, bob)

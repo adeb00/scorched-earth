@@ -859,7 +859,7 @@ function invite(code) {
 function listGames(more = {}) {
   if (!mine.length && !secret) return $("mine").replaceChildren();
   const ws = new WebSocket(address);
-  ws.onopen = () => ws.send(JSON.stringify({ type: "mine", keys: mine.map((g) => g.key), me: secret, ...more }));
+  ws.onopen = () => ws.send(JSON.stringify({ type: "mine", keys: mine.map((g) => g.key), me: secret, name: choices.name, ...more }));
   ws.onmessage = (event) => {
     const { games, invitations } = JSON.parse(event.data);
     ws.close();
@@ -901,6 +901,7 @@ $("name").oninput = () => {
   choices.name = $("name").value;
   save();
 };
+$("name").onchange = () => listGames();       // tells the server, so friends see the new name
 $("to-highscores").onclick = () => (location.href = `highscores${invitation && `#${invitation}`}`);
 $("create").onclick = () => {
   hideBarsOnPhone();
