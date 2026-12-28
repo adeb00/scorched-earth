@@ -662,13 +662,23 @@ $("menu").onclick = () => sheet("Menu", () => [
 
 async function fullScreen() {
   $("sheet").close();
+  if (!document.fullscreenElement) return hideBars();
+  await document.exitFullscreen().catch(() => {});
+}
+async function hideBars() {
   try {
-    if (document.fullscreenElement) return await document.exitFullscreen();
     await document.documentElement.requestFullscreen({ navigationUI: "hide" });
     await screen.orientation?.lock?.("landscape");
   } catch {
     // Not every phone allows this; the game works without it.
   }
+}
+
+// Browsers only allow full screen after a tap, so Android phones get it on the way into a
+// game.  Apple's browsers have navigator.standalone: iPads keep their bars, iPhones can't.
+function hideBarsOnPhone() {
+  if (navigator.standalone === undefined && matchMedia("(pointer: coarse)").matches
+    && !matchMedia("(display-mode: fullscreen)").matches) hideBars();
 }
 
 // Leave the game or lobby for good.
@@ -840,7 +850,10 @@ function listGames() {
     const text = { you: "Your turn", others: "Waiting for others", over: "Finished" };
     games.sort((a, b) => order.indexOf(a.state) - order.indexOf(b.state));
     $("mine").replaceChildren(...(games.length ? [make("h2", { textContent: "Your games" })] : []),
-      ...games.map((g) => make("button", { onclick: () => resume(g.key) }, make("strong", { textContent: g.code }),
+      ...games.map((g) => make("button", { onclick: () => {
+        hideBarsOnPhone();
+        resume(g.key);
+      } }, make("strong", { textContent: g.code }),
         make("span", { textContent: g.names.length ? `with ${g.names.join(", ")}` : "only you" }),
         make(g.state === "you" ? "b" : "small", { textContent: text[g.state]
           || (g.names.length + 1 < g.people ? `${g.names.length + 1} of ${g.people} joined` : "Ready to start") }))));
@@ -858,14 +871,20 @@ $("name").oninput = () => {
   save();
 };
 $("to-highscores").onclick = () => (location.href = `highscores${invitation && `#${invitation}`}`);
-$("create").onclick = () => connect({ type: "create", ...choices });
+$("create").onclick = () => {
+  hideBarsOnPhone();
+  connect({ type: "create", ...choices });
+};
 function join(code) {
   const known = mine.find((g) => g.code === code);
   if (known) return resume(known.key);
   connect({ type: "join", code, name: choices.name, icon: choices.icon });
 }
 $("to-join").onclick = () => {
-  if (invitation) return join(invitation);
+  if (invitation) {
+    hideBarsOnPhone();
+    return join(invitation);
+  }
   $("code").value = "";
   show("enter");
   $("code").focus();
@@ -876,6 +895,7 @@ $("join").onsubmit = (event) => {
   const code = $("code").value.trim().split("#").pop();   // A pasted link has the code after the #.
   if (!code) return toast("Type the code your friend gave you.");
   $("code").blur();
+  hideBarsOnPhone();
   if (code.startsWith("key=")) takeOver(code.slice(4));
   else join(code.toUpperCase());
 };
@@ -967,6 +987,7 @@ addEventListener("orientationchange", fit);  // Turning the phone end for end re
 new ResizeObserver(fit).observe($("field"));
 fill();
 findCamera();
+$("home-tip").hidden = navigator.standalone !== false || document.fullscreenEnabled;
 for (const kind of ["pointerup", "click", "keydown"]) addEventListener(kind, wakeSound);
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden && socket?.readyState === WebSocket.CLOSED && game) connect(hello);

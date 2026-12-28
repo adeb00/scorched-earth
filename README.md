@@ -91,6 +91,10 @@ Play with friends and the computer in a browser, on a phone held sideways. One p
 makes a game, chooses the opponents (human or computer), and shares its link or code; the others
 join from their own phones. The game can start once everyone has joined.
 
+On Android the game goes full screen when you start or join one. On an iPhone, add it to the
+Home Screen for that. Links still open in the iPhone's browser, so to join from the Home Screen,
+tap Join game and type the code or paste the link.
+
 Computer players say something before every shot and when they are destroyed, with the
 lines of the original game. To change them, edit `scorch/talk1.cfg` (attack) and
 `scorch/talk2.cfg` (last words), one line each.
