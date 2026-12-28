@@ -162,8 +162,10 @@ blockquote { max-width: 640px; margin: 12px auto; color: var(--soft); } cite { d
   background: #000c; border: 1px solid var(--line); padding: 6px 10px; z-index: 5; }
 body:has(#battle.logging:not([hidden])) #toast { --battle: calc(100vw - clamp(230px, 32vw, 340px) - env(safe-area-inset-right));
   left: calc(var(--battle) / 2); max-width: calc(var(--battle) - 16px); }
-#rotate { position: fixed; inset: 0; z-index: 9; background: var(--ground); display: none; place-items: center;
-  text-align: center; font-size: 28px; padding: 24px; }
+#rotate { position: fixed; inset: 0; z-index: 9; background: var(--ground); display: none; place-content: center;
+  justify-items: center; text-align: center; text-wrap: balance; padding: 24px; }
+#rotate img { image-rendering: pixelated; border: 1px solid var(--line); }
+#rotate h1 { margin: 24px 0 8px; font-size: 52px; line-height: 1; color: var(--mark); } #rotate p { font-size: 22px; color: var(--soft); }
 @media (orientation: portrait) and (max-width: 700px) { #rotate { display: grid; } }
 
 #admin { user-select: text; -webkit-user-select: text; }
