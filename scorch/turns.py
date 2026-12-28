@@ -221,7 +221,9 @@ def _record_sounds(action):
 def picture(gs):
     """Everything all players may see, except the land."""
     pic = {name: _plain(getattr(gs, name)) for name in _EFFECTS}
-    pic["shots"] = [[p.sx, p.sy, p.weapon.idx] for p in gs.projectiles if p.active]
+    # A bomblet of the Funky Bomb also has a number, so that the browser can draw its arc.
+    pic["shots"] = [[p.sx, p.sy, p.weapon.idx, *([p.state["bomblet"]] if "bomblet" in p.state else [])]
+                    for p in gs.projectiles if p.active]
     pic["napalm"] = napalm.spots(gs)
     pic["tanks"] = [_tank(t) for t in gs.tanks]
     pic["speech"] = _plain(gs.speech)

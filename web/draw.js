@@ -79,6 +79,7 @@ export class Field {
   show(picture) {
     this.pic = { ...picture };
     this.trail = [];
+    this.arcs = [];                  // of the Funky Bomb: arcs[n] = [[x, y], ...]
     this.land.getContext("2d").clearRect(0, 0, this.w, this.h);
     this.paintLand(picture.land);
     this.paintSky();
@@ -99,6 +100,9 @@ export class Field {
     if (frame.sky) this.paintSky();
     this.trail.push(this.pic.shots);
     if (this.trail.length > TRAIL) this.trail.shift();
+    const bomblets = this.pic.shots.filter((shot) => shot[3]);
+    if (!bomblets.length && !this.pic.explosions.length) this.arcs = [];
+    for (const [x, y, , n] of bomblets) (this.arcs[n] ||= []).push([x, y]);
     return hurt;
   }
 
@@ -205,6 +209,7 @@ export class Field {
       ctx.globalAlpha = 1;
     }
     pic.tanks.forEach((t, i) => this.tank(t, i, aim));
+    for (const arc of this.arcs) if (arc) this.line(arc, this.yellowSky() ? DARK : "#8080ff", 1.2);
     this.shots();
     this.napalm(pic.napalm || []);
     for (const e of pic.explosions) this.explosion(e);
@@ -405,6 +410,10 @@ export class Field {
     if (e.style === "stamp") return this.disc(e.x, e.y, e.maxr, "#5a3c1e");
     const r = e.phase === 0 ? Math.min(e.maxr, Math.max(1, e.frame * e.step)) : e.maxr;
     const fade = e.phase === 2 ? 1 - 0.9 * Math.min(1, e.frame / 25) : 1;
+    if (e.rgb) {                      // Funky Bomb: rings, from black to bright
+      for (let k = 0; k < 6; k++) this.disc(e.x, e.y, r * (1 - k / 6), css(e.rgb.map((c) => (c * fade * k) / 5)));
+      return;
+    }
     const red = (level) => css([(24 + 228 * Math.min(1, level)) * fade, 0, 0]);
     if (e.style === "nuke") {
       this.disc(e.x, e.y, r, red(8 / 21));

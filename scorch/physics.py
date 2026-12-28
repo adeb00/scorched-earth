@@ -183,7 +183,7 @@ def step(proj, cfg, dt=C.PHYSICS_DT, tanks=None):
     if proj.mode != 1:
         a_grav = C.EFF_GRAVITY_FACTOR * cfg.GRAVITY
         proj.vy -= a_grav * dt
-        if cfg.wind:
+        if cfg.wind and not proj.state.get("windless"):
             a_wind = C.EFF_WIND_FACTOR * cfg.wind
             proj.vx += a_wind * dt
 
