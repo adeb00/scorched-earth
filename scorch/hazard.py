@@ -235,12 +235,17 @@ def _strike_damage(state, aim_x, aim_y):
     Uses the documented radial-damage hook (damage.apply_tank_damage), so the
     strike respects shields exactly as a shell hit does.  Damage amount is
     RECONSTRUCTED (LIGHTNING_DAMAGE); see module docstring."""
+    state.struck = True
     for t in list(state.tanks):
         if not t.alive:
             continue
         if abs(t.x - aim_x) <= t.half_width + STRIKE_HALF_WIDTH \
                 and (t.y - 4) >= aim_y - 4:
             damage.apply_tank_damage(state, t, LIGHTNING_DAMAGE)
+    # A tank that dies before its shot explodes without anyone having fired, so what
+    # that blast does counts as lightning too, until the next turn begins.
+    shooter = state.current_shooter
+    state.struck = shooter is not None and not shooter.alive
 
 
 def _register_bolt(state, bolt):

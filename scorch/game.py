@@ -100,6 +100,8 @@ BEAM_FRAMES = 30          # half a second; the binary's flash is easy to miss
 
 class GameState:
     napalm = ()                        # burning pools; here because older saves lack it
+    struck = False                     # damage done right now comes from lightning
+    lightning_hits = ()                # what it did in this update: (player, health, shield)
 
     def __init__(self, cfg, width, height, rng=None):
         self.cfg = cfg
@@ -575,6 +577,7 @@ class GameState:
             tank.ai_class = self.rng.pick(7) + 1           # FUN_3bf9_048b(7)+1 => 1..7
 
     def _begin_turn(self):
+        self.struck = False
         if self._win_check():
             self._end_round()
             return
@@ -861,6 +864,7 @@ class GameState:
 
     # ------------------------------------------------------------- main update
     def update(self, dt):
+        self.lightning_hits = []
         talk.tick(self, dt)                  # expire on-screen speech bubbles
         self._tick_palette(dt)               # rotate/re-ramp the cycling DAC bands (70 Hz wall-clock)
         self._tick_sky()                     # bolts + flashes age every frame

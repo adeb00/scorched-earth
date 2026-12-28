@@ -85,6 +85,12 @@ def shield_failure_check(state, tank):
     return False
 
 
+def _note_lightning(state, tank, health=0, shield=0):
+    """Remember damage done by lightning, so that no player is named for it."""
+    if getattr(state, "struck", False):
+        state.lightning_hits = [*state.lightning_hits, (tank.player_index, health, shield)]
+
+
 def apply_tank_damage(state, tank, amount):
     """FUN_4912_04b2 -> shield gate -> FUN_3a16_0fe8 (health) + scoring."""
     amount = int(amount)
@@ -100,6 +106,7 @@ def apply_tank_damage(state, tank, amount):
     if absorbed > 0 and tank.shield_hp == 0:        # shield destroyed by this hit
         sfx.play("shield_collapse", enabled=state.cfg.is_on("SOUND"))
     if absorbed > 0:
+        _note_lightning(state, tank, shield=absorbed)
         scoring.award_hit(state, shooter, tank, absorbed, shield_hit=True)
         # A non-failproof shield that just took a hit may spontaneously fail
         # (catalog 02 s.9).  Only meaningful while the shield survived the hit
@@ -124,6 +131,7 @@ def _apply_health_direct(state, tank, amount, count_hit=True):
         return
     if count_hit:
         scoring.award_hit(state, state.current_shooter, tank, amount, shield_hit=False)
+    _note_lightning(state, tank, health=min(amount, tank.health))
     tank.health -= amount
     if tank.health <= 0:
         tank.health = 0
