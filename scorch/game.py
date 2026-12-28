@@ -102,6 +102,9 @@ class GameState:
     napalm = ()                        # burning pools; here because older saves lack it
     struck = False                     # damage done right now comes from lightning
     lightning_hits = ()                # what it did in this update: (player, health, shield)
+    # For the shot log (turns.take_log).  Damage is only kept once `hits` is a list.
+    hits = None                        # damage so far: (player, cause, health, shield)
+    shot = None                        # the last shot, as it was fired
 
     def __init__(self, cfg, width, height, rng=None):
         self.cfg = cfg
@@ -659,6 +662,7 @@ class GameState:
         # of the ascension blast award to NO ONE -- mirrored by nulling
         # current_shooter before the staged blast lands.
         self.current_shooter = None
+        self.shot = {"player": t.player_index, "retreat": True}
         t.alive = False
         t.health = 0
         death.retreat_sequence(self, t)
@@ -719,6 +723,9 @@ class GameState:
         if not t.has_ammo(slot):
             slot = weapons.SLOT_BABY_MISSILE
             weapon = weapons.ITEMS[slot]
+        self.shot = {"player": t.player_index, "weapon": slot, "angle": t.angle, "power": t.power,
+                     "x": t.x, "y": t.y, "wind": int(self.cfg.wind),
+                     "guidance": t.selected_guidance, "trigger": bool(t.contact_trigger)}
         t.consume(slot)
         # Auto-switch off a depleted weapon.  FUN_38b5_145b.c:16-20: when the current
         # weapon empties, the binary's weapon-select falls the selection back to Baby
@@ -1498,7 +1505,7 @@ class GameState:
             proj.vy = nevy
             proj.guidance = None           # or it would steer straight back, for ever
             if not harmless:
-                damage.shield_chip(t)      # the ring takes the hit (FUN_4912_04b2)
+                damage.shield_chip(t, state=self)      # the ring takes the hit (FUN_4912_04b2)
             proj.state["force_reflect_in_ring"] = True
         if not in_ring_now and latched:    # left every ring -> re-arm
             proj.state["force_reflect_in_ring"] = False
@@ -1529,7 +1536,7 @@ class GameState:
         self.last_landing = (x, y)
         if kind == "tank":
             if tank.shield_hp > 0 and beh not in wb.HARMLESS:
-                damage.shield_chip(tank)                # no detonation (catalog 11 s.3.2)
+                damage.shield_chip(tank, state=self)                # no detonation (catalog 11 s.3.2)
                 # a direct hit is a shield event: a non-failproof shield may
                 # fail from it (catalog 02 s.9)
                 damage.shield_failure_check(self, tank)
@@ -1653,7 +1660,7 @@ class GameState:
         # (health direct).
         landed_on = self._tank_under(t)
         if landed_on is not None:
-            damage.apply_tank_damage(self, landed_on, accum + C.FALL_ON_ENEMY_VICTIM_BONUS)
+            damage.apply_tank_damage(self, landed_on, accum + C.FALL_ON_ENEMY_VICTIM_BONUS, cause="fall")
             damage.apply_fall_damage(self, t, accum // 2 + C.FALL_ON_ENEMY_FALLER_BASE)
             return
         if chute:

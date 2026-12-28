@@ -119,6 +119,58 @@ class TurnTests(unittest.TestCase):
         self.assertGreater(lost[near.player_index], 0)              # the tank that died blew up
         self.assertEqual(told[near.player_index], lost[near.player_index])
 
+    def test_shot_log_explains_every_loss(self):
+        shots = 0
+        for seed in (1, 2):                              # with and without lightning
+            gen = play(seed, rounds=1, SKY="STORMY" if seed == 2 else "PLAIN")
+            for gs, replay in gen:
+                entry = turns.take_log(gs)
+                tanks, lost, shields = replay["start"]["tanks"], {}, {}
+                for frame in replay["frames"]:
+                    after = frame.get("tanks", tanks)
+                    for i, (a, b) in enumerate(zip(tanks, after)):
+                        lost[i] = lost.get(i, 0) + a["health"] - b["health"]
+                    tanks = after
+                hits = entry["hits"] if entry else []
+                told = {}
+                for h in hits:
+                    told[h["player"]] = told.get(h["player"], 0) + h["health"]
+                # Lasers and plasma do their damage before the replay starts.
+                if entry and entry.get("weapon") not in (31, 32):
+                    self.assertEqual({i: n for i, n in told.items() if n}, {i: n for i, n in lost.items() if n})
+                self.assertEqual({h["player"] for h in hits if h["dead"]},
+                                 {i for i, (a, b) in enumerate(zip(replay["start"]["tanks"], tanks))
+                                  if a["alive"] and not b["alive"]})
+                json.dumps(entry)
+                shots += bool(entry and "weapon" in entry)
+        self.assertGreater(shots, 10)
+
+    def test_shot_log_of_one_shot(self):
+        gs, me, (other,), _ = self.fire("Missile", 45, 500, others=(900,))
+        entry = turns.take_log(gs)
+        self.assertEqual({k: entry[k] for k in ("player", "weapon", "angle", "power", "x", "y", "wind", "hits")},
+                         {"player": me.player_index, "weapon": weapons.by_name("Missile").idx, "angle": 45,
+                          "power": 500, "x": 200, "y": 299, "wind": 0, "hits": []})
+        self.assertEqual(entry["land"], list(gs.last_landing))
+        self.assertIsNone(turns.take_log(gs))                    # told only once
+        gs.retreat(me)
+        self.assertEqual(turns.take_log(gs)["retreat"], True)
+
+    def test_shot_log_tells_falls_apart(self):
+        def lift(gs):
+            next(t for t in gs.tanks if t is not gs.current_shooter).y = 279
+        gs, me, (other,), _ = self.fire("Missile", 135, 300, setup=lift)
+        self.assertEqual(turns.take_log(gs)["hits"], [{"player": other.player_index, "cause": "fall",
+                                                      "health": 40, "shield": 0, "dead": False}])
+
+    def test_shot_log_counts_direct_hits_on_shields(self):
+        def shield(gs):
+            for t in gs.tanks:
+                t.shield_hp, t.shield_item = 150, weapons.SLOT_SHIELD
+        gs, me, (other,), _ = self.fire("Missile", 90, 300, setup=shield)
+        self.assertEqual(sum(h["shield"] for h in turns.take_log(gs)["hits"]), 150 - me.shield_hp)
+        self.assertLess(me.shield_hp, 150)
+
     def test_saving_with_talking_tanks_and_changing_wind(self):
         self.check_saving(3, TALKING_TANKS="ALL", CHANGING_WIND="ON")
 

@@ -78,6 +78,7 @@ class Room:
         self.turns_without_people = 0
         self.deadline = None           # when the people we wait for run out of time
         self.deadline_turn = None
+        self.entry = None              # what the last turn adds to the shot log
         vars(self).update(info)
 
     def info(self):
@@ -351,6 +352,7 @@ class Room:
     def advance(self):
         """Play one turn if the game can move on.  Returns its replay, or None."""
         gs = self.gs
+        self.entry = None
         while not turns.needs_play(gs):
             if gs.phase == GAME_OVER or self.waiting():
                 return None
@@ -371,7 +373,12 @@ class Room:
                 return self.advance()
             self.turns_without_people += 1
         self.turn += 1
-        return dict(turns.play_turn(gs), type="replay", n=self.turn)
+        now_round = gs.round_index + 1
+        replay = turns.play_turn(gs)
+        if entry := turns.take_log(gs):
+            self.entry = {"turn": self.turn, "round": now_round,
+                          "seconds": round(len(replay["frames"]) / turns.FPS, 1), **entry}
+        return dict(replay, type="replay", n=self.turn)
 
     # -------------------------------------------------------------- messages
     def lobby(self, player):
@@ -425,6 +432,14 @@ class Room:
                          "computer": kinds[i]}
                         for i, t in enumerate(gs.tanks)],
         }
+
+    @staticmethod
+    def visible(entry, player):
+        """A line of the shot log as this player may see it.  What others chose in
+        secret stays secret, such as their power: it would give their aim away."""
+        if entry["player"] == player:
+            return entry
+        return {k: v for k, v in entry.items() if k not in ("power", "guidance", "trigger")}
 
     def status(self, player, now=0):
         """What the player can do next, including their private supplies."""

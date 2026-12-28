@@ -43,6 +43,8 @@ _EFFECTS = ("explosions", "beams", "plasma_rings", "death_fountains", "throe_fx"
 _TANK_FIELDS = ("x", "y", "angle", "health", "alive", "shield_hp", "shield_item",
                 "color", "score")
 
+_NOT_FLYING = ("laser", "plasma", "riot_wedge")     # these go off at the tank itself
+
 _lock = threading.Lock()
 
 
@@ -62,6 +64,7 @@ def new_game(cfg, width, height, players, seed):
     for p in players:
         gs.add_player(**p)
     gs.new_game()
+    gs.hits = []
     return gs
 
 
@@ -165,6 +168,31 @@ def play_turn(gs):
             if gs.phase == TURN_START and before != TURN_START and acted:
                 break
         return {"fps": FPS, "size": [gs.w, gs.h], "start": start, "frames": frames}
+
+
+def take_log(gs):
+    """What happened since the last call, for the shot log.  None if nothing did.
+
+    Holds the shot as it was fired (or {"player", "retreat"}), where it `land`ed and
+    all damage in `hits`, added up per tank and cause: "shot", "fall" or "lightning"."""
+    shot, hits, last = gs.shot, {}, {}
+    for player, cause, health, shield in gs.hits or ():
+        hit = hits.setdefault((player, cause), {"player": player, "cause": cause,
+                                                "health": 0, "shield": 0, "dead": False})
+        hit["health"] += health
+        hit["shield"] += shield
+        if health:
+            last[player] = hit
+    for player, hit in last.items():           # nothing hurts a tank after it is destroyed
+        hit["dead"] = not gs.tanks[player].alive
+    gs.shot, gs.hits = None, []
+    if not shot and not hits:
+        return None
+    entry = {**(shot or {"player": None}), "hits": list(hits.values())}
+    if shot and gs.last_landing and "weapon" in shot \
+            and weapons.ITEMS[shot["weapon"]].behavior not in _NOT_FLYING:
+        entry["land"] = gs.last_landing
+    return _plain(entry)
 
 
 def _effects_fading(gs):

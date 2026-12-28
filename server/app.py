@@ -18,6 +18,7 @@ from pathlib import Path
 
 from aiohttp import BasicAuth, WSMsgType, web
 
+from scorch import weapons
 from scorch.turns import SaveFormatError, TurnError
 
 from . import assets
@@ -233,7 +234,9 @@ class Game:
                 return
             kind = msg.get("type")
             try:
-                if kind == "quit":
+                if kind == "log" and room.gs:
+                    await self.send_to(room_id, me, await self.run(self._log, room_id, room, player, msg))
+                elif kind == "quit":
                     await self.remove(room_id, room, me)
                 elif room.gs:
                     if await self.run(self._handle, room_id, room, player, msg):
@@ -262,6 +265,14 @@ class Game:
                     raise TurnError("the game has not started yet")
             except TurnError as err:
                 await self.send_to(room_id, me, {"type": "error", "text": str(err)})
+
+    def _log(self, room_id, room, player, msg):
+        """The shot log after the last turn this phone already has."""
+        after = msg.get("after")
+        if type(after) is not int or not 0 <= after <= room.turn:
+            after = 0
+        return {"type": "log", "shots": [room.visible(entry, player)
+                                         for entry in self.store.shots_after(room_id, after)]}
 
     async def remove(self, room_id, room, me, tell=False):
         ws = self.people.get(room_id, {}).pop(me, None)
@@ -295,7 +306,11 @@ class Game:
         await self.tell_all(room_id, room)
 
     def _advance(self, room_id, room):
-        replay = room.advance()
+        try:
+            replay = room.advance()
+        except Exception:
+            log.exception("game %s failed after turn %s", room.code, room.turn)
+            raise
         text = replay and json.dumps(replay, separators=(",", ":"))
         self._save(room_id, room, text)     # a round may also end without a replay
         return text
@@ -329,6 +344,30 @@ class Game:
                           **(room.overview(set(self.people.get(room_id, ()))) if room
                              else {"state": "broken"})})
         return {"games": games, "most": MAX_GAMES, "connections": self.sockets}
+
+    def shots(self, code):
+        """The full shot log of one game with names filled in, or None without that game."""
+        room_id = self.store.find_code(code)
+        found = room_id and self.store.look(room_id)
+        if not found:
+            return None
+        room = found[2]
+        names = [t.name for t in room.gs.tanks] if room and room.gs else []
+
+        def name(player):
+            return names[player] if player is not None and player < len(names) else player
+
+        def item(slot):
+            return None if slot is None else weapons.ITEMS[slot].name
+
+        shots = self.store.shots_after(room_id, 0)
+        for shot in shots:
+            shot["name"] = name(shot["player"])
+            if "weapon" in shot:
+                shot.update(weapon_name=item(shot["weapon"]), guidance_name=item(shot["guidance"]))
+            for hit in shot["hits"]:
+                hit["name"] = name(hit["player"])
+        return {"code": code, "shots": shots}
 
     # ------------------------------------------------------------------ clock
     async def clock(self):
@@ -415,6 +454,12 @@ async def make_app(database, admin_password=None):
     async def admin_games(request):
         return web.json_response(await game.overview())
 
+    async def admin_shots(request):
+        found = await game.run(game.shots, request.query.get("code", ""))
+        if found is None:
+            raise web.HTTPNotFound(text="That game no longer exists.")
+        return web.json_response(found)
+
     async def background(app):
         clock = asyncio.create_task(game.clock())
         yield
@@ -426,7 +471,8 @@ async def make_app(database, admin_password=None):
     app.cleanup_ctx.append(background)
     if admin_password:                # without one there is no admin page at all
         app.add_routes([web.get("/admin", admin_page),
-                        web.get("/admin.json", admin_only(admin_password, admin_games))])
+                        web.get("/admin.json", admin_only(admin_password, admin_games)),
+                        web.get("/admin/shots.json", admin_only(admin_password, admin_shots))])
     app.add_routes([web.get("/ws", game.socket), web.get("/assets.json", art_file),
                     web.get("/highscores", scores_page), web.get("/highscores.json", scores),
                     web.get("/{name:[^/]*}", page)])

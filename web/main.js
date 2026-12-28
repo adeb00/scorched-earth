@@ -139,6 +139,10 @@ function receive(msg) {
   } else if (msg.type === "replaced") {
     leave();
     toast("This game was opened on another screen.");
+  } else if (msg.type === "log") {
+    const last = shots.at(-1)?.turn ?? 0;
+    shots.push(...msg.shots.filter((shot) => shot.turn > last));
+    showLog();
   } else if (msg.type === "error") {
     toast(msg.text);
     fired = false;
@@ -156,7 +160,10 @@ function receive(msg) {
     current.code = msg.code;
     waiting = [msg];                  // starting or reconnecting: catch up at once
     replay = null;
+    shots = [];
+    askLog();
   } else {
+    if (msg.type === "status") askLog();        // the turns before it have all been sent
     waiting.push(msg);
   }
 }
@@ -211,23 +218,24 @@ function report() {
 }
 
 // "Your shot: 40 damage to Bob, 12 to yourself", or "" without damage.
-function damageText(cause, hits, shooter) {
+function damageText(cause, hits, shooter, most = 3) {
   const list = hits.map((hit, i) => ({ ...hit, i, total: Math.round(hit.health + hit.shield) }))
     .filter((hit) => hit.total).sort((a, b) => b.total - a.total);
-  const parts = list.slice(0, 3).map(({ i, health, shield, dead, total }, n) => {
+  const parts = list.slice(0, most).map(({ i, health, shield, dead, total }, n) => {
     const me = i === game.you, self = i === shooter;
     const target = health ? (me ? (self ? "yourself" : "you") : self ? "themselves" : game.players[i].name)
       : me ? "your shield" : self ? "their own shield" : `${game.players[i].name}'s shield`;
     const note = dead ? " (destroyed)" : health && shield ? ` (${Math.round(shield)} to the shield)` : "";
     return `${total}${n ? "" : " damage"} to ${target}${note}`;
   });
-  if (list.length > 3) parts.push(`${list.length - 3} more hit`);
+  if (list.length > most) parts.push(`${list.length - most} more hit`);
   return parts.length ? `${cause}: ${parts.join(", ")}` : "";
 }
 
 function watched(turn) {
   current.seen = turn;
   remember();
+  showLog();
 }
 
 let away = null;                      // players who are being skipped
@@ -237,6 +245,7 @@ function next(msg) {
     game = msg;
     status = aim = null;
     field.start(msg);
+    openLog(logOpen);
     show("battle");
     controls();
   } else if (msg.type === "replay") {
@@ -491,6 +500,67 @@ for (const id of ["menu", "weapon", "gear", "angle", "power", "fire", "skip"]) {
   }, { passive: false });
 }
 
+// ------------------------------------------------------------------ shot log
+let shots = [];                       // every shot so far, also those still to be shown
+let logOpen = localStorage.getItem("log") === "open";
+let logged = null;                    // what the pane shows now
+
+// Ask for the part that is still missing.
+function askLog() {
+  if (logOpen && socket?.readyState === WebSocket.OPEN) {
+    socket.send(JSON.stringify({ type: "log", after: shots.at(-1)?.turn ?? 0 }));
+  }
+}
+
+function openLog(open) {
+  logOpen = open;
+  localStorage.setItem("log", open ? "open" : "closed");
+  $("log").hidden = !open;
+  $("battle").classList.toggle("logging", open);
+  logged = null;
+  showLog();
+}
+$("log-close").onclick = () => openLog(false);
+
+// The newest shot is at the top.  A shot appears once its replay has been watched.
+function showLog() {
+  if (!logOpen || !game || !current) return;
+  const seen = shots.filter((shot) => shot.turn <= current.seen);
+  const now = `${game.code} ${seen.length}`;
+  if (logged === now) return;         // keeps text that is being selected
+  logged = now;
+  const list = $("log-list"), scrolled = list.scrollTop, below = list.scrollHeight - scrolled;
+  const lines = [];
+  let round;
+  for (const shot of seen.toReversed()) {
+    if (shot.round !== round) lines.push(make("h2", { textContent: `Round ${round = shot.round}` }));
+    lines.push(logLine(shot));
+  }
+  list.replaceChildren(...(lines.length ? lines : [make("p", { className: "note", textContent: "Every shot appears here after it has landed." })]));
+  if (scrolled) list.scrollTop = list.scrollHeight - below;      // stay at the shot being read
+}
+
+function logLine(shot) {
+  const { player, weapon, angle, power, wind, retreat } = shot;
+  const colour = make("i");
+  if (player != null) colour.style.background = field.colour(field.pic.tanks[player].color);
+  const who = player == null ? "No shot" : player === game.you ? "You" : game.players[player].name;
+  const by = (cause) => {
+    const hits = [];
+    for (const hit of shot.hits) if (hit.cause === cause) hits[hit.player] = hit;
+    return hits;
+  };
+  const results = [damageText(retreat ? "Blast" : "Hit", by("shot"), player, Infinity),
+    damageText("Fall", by("fall"), player, Infinity), damageText("Lightning", by("lightning"), player, Infinity)].filter(Boolean);
+  if (!results.length && weapon != null) results.push("No damage");
+  const aim = weapon == null ? [] : [angleText(angle), power != null && `power ${power}`,
+    wind ? `wind ${wind > 0 ? `${wind} →` : `← ${-wind}`}` : "no wind"].filter(Boolean);
+  return make("article", {}, make("small", { textContent: `#${shot.turn}` }), colour, make("strong", { textContent: who }),
+    retreat ? " retreated" : weapon != null ? ` ${art.items[weapon].name}` : "",
+    aim.length ? make("p", { textContent: aim.join(", ") }) : null,
+    ...results.map((text) => make("p", { className: text === "No damage" ? "" : "hit", textContent: text })));
+}
+
 // -------------------------------------------------------------------- sheets
 let redoSheet = null;
 function sheet(title, fill) {
@@ -572,6 +642,11 @@ $("menu").onclick = () => sheet("Menu", () => [
     setSound(!soundOn());
     redoSheet();
   } }),
+  make("button", { textContent: `${logOpen ? "Hide" : "Show"} shot log`, onclick: () => {
+    openLog(!logOpen);
+    askLog();
+    $("sheet").close();
+  } }),
   document.fullscreenEnabled ? make("button", { textContent: document.fullscreenElement ? "Leave full screen" : "Full screen", onclick: fullScreen }) : null,
   make("button", { textContent: "Back to start screen", onclick: leave }),
   make("button", { textContent: "Play on another device", onclick: moveDevice }),
@@ -630,6 +705,7 @@ function leave() {
   document.title = "Scorched Earth";
   game = status = aim = replay = lobby = current = null;
   waiting = [];
+  shots = [];
   setup();
 }
 

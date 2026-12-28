@@ -23,6 +23,8 @@ class Store:
             " info TEXT NOT NULL, game BLOB, deadline REAL, used REAL NOT NULL);"
             "CREATE TABLE IF NOT EXISTS players (key TEXT PRIMARY KEY, game INTEGER NOT NULL);"
             "CREATE TABLE IF NOT EXISTS replays (game INTEGER, n INTEGER, text TEXT NOT NULL,"
+            " PRIMARY KEY (game, n));"
+            "CREATE TABLE IF NOT EXISTS shots (game INTEGER, n INTEGER, text TEXT NOT NULL,"
             " PRIMARY KEY (game, n));")
 
         if not self._one("SELECT 1 FROM sqlite_master WHERE name = 'highscores'"):
@@ -85,6 +87,9 @@ class Store:
                                 (room_id, room.turn, replay))
                 self.db.execute("DELETE FROM replays WHERE game = ? AND n <= ?",
                                 (room_id, room.turn - KEEP_REPLAYS))
+                if room.entry:
+                    self.db.execute("INSERT OR REPLACE INTO shots VALUES (?, ?, ?)",
+                                    (room_id, room.turn, json.dumps(dict(room.entry, time=round(time.time())))))
 
     def _write(self, room_id, room):
         self.db.execute("UPDATE games SET info = ?, game = ?, deadline = ?, used = ? WHERE id = ?",
@@ -119,9 +124,15 @@ class Store:
         return [r[0] for r in self.db.execute(
             "SELECT text FROM replays WHERE game = ? AND n > ? ORDER BY n", (room_id, n))]
 
+    def shots_after(self, room_id, n):
+        """The shot log from after turn `n`, oldest first.  Kept as long as the game."""
+        return [json.loads(r[0]) for r in self.db.execute(
+            "SELECT text FROM shots WHERE game = ? AND n > ? ORDER BY n", (room_id, n))]
+
     def delete(self, room_id):
         with self.db:
-            for table, column in (("games", "id"), ("players", "game"), ("replays", "game")):
+            for table, column in (("games", "id"), ("players", "game"), ("replays", "game"),
+                                  ("shots", "game")):
                 self.db.execute(f"DELETE FROM {table} WHERE {column} = ?", (room_id,))
 
     def clean(self, now):

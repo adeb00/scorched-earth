@@ -503,6 +503,40 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
             games = (await (await self.admin()).json())["games"]
         self.assertEqual({g["code"]: g["state"] for g in games}, {code: "broken", lobby: "lobby"})
 
+    async def test_shot_log(self):
+        ann, _, code = await self.create(opponents=[0], rounds=3)
+        bob = await self.enter(type="join", code=code, name="Bob", icon=1)
+        await self.until(bob, "lobby")
+        await ann.send_json({"type": "start"})
+        sockets = (ann, bob)
+        for ws in sockets:
+            await self.until(ws, "status")
+        for ws in sockets:
+            await ws.send_json({"type": "ready"})
+        async def turn():
+            while (status := await self.until(ann, "status"))["phase"] != AIM:
+                pass
+            return 0 if status["your_turn"] else 1
+        shooter = await turn()
+        await sockets[shooter].send_json({"type": "fire", "angle": 90, "power": 123, "weapon": 0})
+        await turn()
+        async def ask(ws, **msg):
+            await ws.send_json({"type": "log", **msg})
+            return (await self.until(ws, "log"))["shots"]
+        (mine,), (theirs,) = await ask(sockets[shooter]), await ask(sockets[1 - shooter])
+        self.assertEqual((mine["player"], mine["angle"], mine["power"], mine["round"]), (shooter, 90, 123, 1))
+        self.assertEqual(theirs["angle"], 90)
+        self.assertNotIn("power", theirs)                       # it would give the aim away
+        self.assertEqual(await ask(ann, after=mine["turn"]), [])
+        self.assertEqual(len(await ask(ann, after="x")), 1)
+
+        path = f"/admin/shots.json?code={code}"
+        self.assertEqual((await self.client.get(path)).status, 401)
+        log = await (await self.admin(path)).json()
+        self.assertEqual([(s["name"], s["weapon_name"], s["power"]) for s in log["shots"]],
+                         [(("Ann", "Bob")[shooter], "Baby Missile", 123)])
+        self.assertEqual((await self.admin("/admin/shots.json?code=NOPE")).status, 404)
+
     async def test_highscores_are_public(self):
         self.assertEqual((await self.client.get("/highscores")).status, 200)
         response = await self.client.get("/highscores.json")
@@ -594,7 +628,9 @@ class StoreTests(unittest.TestCase):
         room = store.load(game)
         room.start(1)
         for room.turn in range(1, KEEP_REPLAYS + 6):
+            room.entry = {"turn": room.turn}
             store.save(game, room, f"{room.turn}")
+        self.assertEqual(len(store.shots_after(game, 0)), KEEP_REPLAYS + 5)     # all of them
         self.assertEqual(store.replays_after(game, 0)[0], "6")
         now = time.time()
         store.clean(now)
@@ -602,7 +638,7 @@ class StoreTests(unittest.TestCase):
         store.clean(now + KEEP_LOBBY_SECONDS + 60)
         self.assertEqual((store.load(lobby), store.find("a"), store.count()), (None, None, 1))
         store.clean(now + KEEP_SECONDS + 60)
-        self.assertEqual((store.count(), store.replays_after(game, 0)), (0, []))
+        self.assertEqual((store.count(), store.replays_after(game, 0), store.shots_after(game, 0)), (0, [], []))
 
 
 if __name__ == "__main__":

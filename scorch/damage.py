@@ -85,13 +85,17 @@ def shield_failure_check(state, tank):
     return False
 
 
-def _note_lightning(state, tank, health=0, shield=0):
-    """Remember damage done by lightning, so that no player is named for it."""
+def _note(state, tank, health=0, shield=0, cause="shot"):
+    """Remember damage and what did it, for the shot log and so that no player is
+    named for what lightning did."""
     if getattr(state, "struck", False):
+        cause = "lightning"
         state.lightning_hits = [*state.lightning_hits, (tank.player_index, health, shield)]
+    if getattr(state, "hits", None) is not None:
+        state.hits.append((tank.player_index, cause, health, shield))
 
 
-def apply_tank_damage(state, tank, amount):
+def apply_tank_damage(state, tank, amount, cause="shot"):
     """FUN_4912_04b2 -> shield gate -> FUN_3a16_0fe8 (health) + scoring."""
     amount = int(amount)
     if tank is None or amount <= 0 or not tank.alive:
@@ -106,7 +110,7 @@ def apply_tank_damage(state, tank, amount):
     if absorbed > 0 and tank.shield_hp == 0:        # shield destroyed by this hit
         sfx.play("shield_collapse", enabled=state.cfg.is_on("SOUND"))
     if absorbed > 0:
-        _note_lightning(state, tank, shield=absorbed)
+        _note(state, tank, shield=absorbed, cause=cause)
         scoring.award_hit(state, shooter, tank, absorbed, shield_hit=True)
         # A non-failproof shield that just took a hit may spontaneously fail
         # (catalog 02 s.9).  Only meaningful while the shield survived the hit
@@ -115,10 +119,10 @@ def apply_tank_damage(state, tank, amount):
         if tank.shield_hp > 0:
             shield_failure_check(state, tank)
     if overflow > 0:
-        _apply_health_direct(state, tank, overflow, count_hit=False)
+        _apply_health_direct(state, tank, overflow, count_hit=False, cause=cause)
 
 
-def _apply_health_direct(state, tank, amount, count_hit=True):
+def _apply_health_direct(state, tank, amount, count_hit=True, cause="shot"):
     """FUN_3a16_0fe8: subtract from the health accumulator, bypassing the shield.
 
     Awards the per-hit score (FUN_4098_0308 at FUN_3a16_0fe8:60) when count_hit;
@@ -131,7 +135,7 @@ def _apply_health_direct(state, tank, amount, count_hit=True):
         return
     if count_hit:
         scoring.award_hit(state, state.current_shooter, tank, amount, shield_hit=False)
-    _note_lightning(state, tank, health=min(amount, tank.health))
+    _note(state, tank, health=min(amount, tank.health), cause=cause)
     tank.health -= amount
     if tank.health <= 0:
         tank.health = 0
@@ -141,7 +145,7 @@ def _apply_health_direct(state, tank, amount, count_hit=True):
 def apply_fall_damage(state, tank, amount):
     """Tank-fall damage path (FUN_2975_048c:222 / squash faller :71): health
     direct, no shield, no hit-counter, attributed to no shooter."""
-    _apply_health_direct(state, tank, amount, count_hit=False)
+    _apply_health_direct(state, tank, amount, count_hit=False, cause="fall")
 
 
 def kill_tank(state, victim, weapon=None):
@@ -213,7 +217,7 @@ def direct_hit(state, tank):
         _apply_health_direct(state, tank, tank.health, count_hit=True)
 
 
-def shield_chip(tank, damage=SHIELD_CHIP_FULL):
+def shield_chip(tank, damage=SHIELD_CHIP_FULL, state=None):
     """Direct hit on a shielded tank: chip the shield, no detonation (s.3.2).
 
     The chip is the projectile's OWN damage absorbed by the shield -- there is no
@@ -223,6 +227,8 @@ def shield_chip(tank, damage=SHIELD_CHIP_FULL):
     linear law round((R-d)*100/R) gives the full damage for any radius.  Mirrors
     the gate's absorb-or-destroy on tank+0x96."""
     if tank.shield_hp > 0:
+        if state is not None:
+            _note(state, tank, shield=min(tank.shield_hp, int(damage)))
         tank.shield_hp = max(0, tank.shield_hp - int(damage))
         if tank.shield_hp == 0:
             tank.shield_item = 0
