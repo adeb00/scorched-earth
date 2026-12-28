@@ -144,11 +144,13 @@ function receive(msg) {
     lobby = msg;
     current.code = msg.code;
     showLobby();
-    if (inviting()) send({ type: "friends" });
+    if (inviting() || $("opponents").querySelector(".invite")) send({ type: "friends" });   // who is invited
   } else if (msg.type === "friends") {
     const no = msg.friends.find((f) => f.state === "declined" && friends.some((o) => o.id === f.id && o.state === "invited"));
+    const before = invited().join();
     friends = msg.friends;
     if (inviting()) redoSheet();
+    if (lobby && invited().join() !== before) showLobby();
     if (no) toast(`${no.name} can't join this game`);
   } else if (msg.type === "gone") {
     if (current) forget(current.key);
@@ -755,6 +757,7 @@ function leave() {
   $("sheet").close();
   document.title = "Scorched Earth";
   game = status = aim = replay = lobby = current = null;
+  friends = [];
   waiting = [];
   shots = [];
   setup();
@@ -960,6 +963,17 @@ function blocks(level) {
   return make("span", { className: "skill", role: "img", ariaLabel: level ? `Skill ${level} of 5` : "Skill unknown" },
     ...(level ? [1, 2, 3, 4, 5].map((n) => make("i", { className: n <= level ? "full" : "" })) : ["?"]));
 }
+// Small pictures of a person and a computer, one character for each pixel.
+const FACES = {
+  human: ["...####...", "..######..", "..######..", "..######..", "...####...", "..........", ".########.", "##########", "##########", "##########"],
+  computer: ["##########", "#........#", "#.##..##.#", "#........#", "#.######.#", "#........#", "##########", "....##....", "..######..", ".########."],
+};
+function face(kind) {
+  const canvas = make("canvas", { className: "face", width: 10, height: 10 }), pen = canvas.getContext("2d");
+  pen.fillStyle = kind === HUMAN ? "#fff" : "#ffd84a";
+  FACES[kind === HUMAN ? "human" : "computer"].forEach((line, y) => [...line].forEach((c, x) => c === "#" && pen.fillRect(x, y, 1, 1)));
+  return canvas;
+}
 function showLobby() {
   const { players, you, rounds, cash, opponents } = lobby;
   const people = opponents.filter((kind) => kind === HUMAN).length + 1;
@@ -975,21 +989,24 @@ function showLobby() {
   $("start").hidden = !host;
   $("start").disabled = missing > 0 || !opponents.length;
   $("lobby-note").textContent = missing > 0
-    ? `${players.length} of ${people} people are here. ${host ? "Tap Invite to send friends the link. You can close this page and start later." : "The game starts after everyone has joined."}`
+    ? `${players.length} of ${people} people are here. ${host ? "Tap Invite next to each open place. You can close this page and start later." : "The game starts after everyone has joined."}`
     : !host ? `Waiting for ${players[0].name} to start the game.`
     : !opponents.length ? "Add an opponent first."
-    : people > 1 ? "Everyone is here. Tap Start game." : "Playing on your own against the computer. Tap Start game.";
+    : people > 1 ? "Everyone is here. Tap Start game." : "Playing on your own against the computer. Tap Start game. To play with a friend, change an opponent to Human.";
   picks("rounds", art.rounds, rounds, String, host && ((value) => change({ rounds: value })));
   picks("cash", art.cash, cash, money, host && ((value) => change({ cash: value })));
   const kinds = ["Human", ...art.computers];
   // Friends who have joined take the human places from the top.
   const joined = players.map((p, i) => ({ ...p, i })).filter((p) => p.i !== you);
+  // The places after them show who is invited, but are for whoever joins first.
+  const asked = invited();
   $("opponents").replaceChildren(...opponents.map((kind, row) => {
     const friend = kind === HUMAN && joined.shift();
+    const open = kind === HUMAN && !friend, guest = open && asked.shift();
     return make("div", {}, friend
       ? make("div", { className: "joined" }, tankPicture(friend.icon, art.colours[friend.i]), make("strong", { textContent: friend.name }),
         make("small", { textContent: friend.i ? "joined" : "made this game" }))
-      : make("button", { className: kind === HUMAN ? "kind human" : "kind", ariaLabel: `Opponent ${row + 1}: ${kinds[kind]}`, disabled: !host,
+      : make("button", { className: kind === HUMAN ? "kind human" : "kind", ariaLabel: `Opponent ${row + 1}: ${guest ? `${guest}, invited` : kinds[kind]}`, disabled: !host,
         onclick: () => sheet(`Opponent ${row + 1}`, () => {
           const choice = (k) => make("button", {
             className: `choice${k === HUMAN ? " human" : ""}${k === kind ? " on" : ""}`, onclick: () => {
@@ -1001,7 +1018,9 @@ function showLobby() {
               make("span", {}, "Skill:"), blocks(1), "low", blocks(5), "high", blocks(0), "surprise"),
             ...art.computerChoices.map(([k]) => choice(k))];
         }) },
-        make("strong", { textContent: kinds[kind] }), kind === HUMAN ? null : skill(kind), make("span", { textContent: "▾" })),
+        face(kind), make("strong", { textContent: guest || kinds[kind] }), guest ? make("small", { textContent: "invited" }) : null,
+        kind === HUMAN ? null : skill(kind), make("span", { textContent: "▾" })),
+      open ? make("button", { className: "invite", textContent: "Invite", onclick: openInvite }) : null,
       host ? make("button", { textContent: "✕", ariaLabel: friend ? `Remove ${friend.name}` : "Remove opponent",
         onclick: () => (friend ? send({ type: "remove", player: friend.i }) : change({ opponents: opponents.toSpliced(row, 1) })) }) : null);
   }));
@@ -1010,16 +1029,13 @@ function showLobby() {
   $("add").onclick = () => change({ opponents: [...opponents, opponents.at(-1) ?? HUMAN] });
   show("lobby");
 }
-$("invite").onclick = () => {
-  current.shared = true;
-  remember();
-  openInvite();
-};
 let friends = [];                     // people we have played with, for the open lobby
+const invited = () => friends.filter((f) => f.state === "invited").map((f) => f.name);
 const INVITE = "Invite friends";
 const inviting = () => lobby && $("sheet").open && $("sheet").querySelector("h1").textContent === INVITE;
 function openInvite() {
-  friends = [];
+  current.shared = true;
+  remember();
   linkSheet(INVITE, `Send this link, or let them type the code ${lobby.code}.`, lobby.code, friendList);
   send({ type: "friends" });
 }

@@ -59,7 +59,9 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--mark); outl
 #mine b { color: var(--mark); white-space: nowrap; } #mine small { color: var(--soft); white-space: nowrap; font-size: 18px; }
 #opponents > div { display: flex; gap: 6px; margin-bottom: 6px; }
 #opponents .kind { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; }
-#opponents .kind strong { margin-right: auto; }
+#opponents .kind strong { margin-right: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.face { flex: none; width: 20px; height: 20px; image-rendering: pixelated; }
+#opponents .kind small { font-size: 18px; }
 .human { background: #1f4fa8; border-color: #5f8fe8; } .human:active { background: #173c80; }
 .skill { display: flex; gap: 2px; color: var(--mark); } .skill i { width: 7px; height: 12px; background: var(--line); }
 .skill .full { background: var(--mark); }
