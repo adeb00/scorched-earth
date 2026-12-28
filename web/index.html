@@ -29,12 +29,15 @@
       <p id="tank-about" class="note" aria-live="polite"></p>
     </section>
     <section>
+      <div id="invitations"></div>
       <h2>Game options</h2>
       <div class="choices">
         <button id="create">Start new game</button>
         <button id="to-join">Join game</button>
       </div>
       <p id="invited" class="note" hidden>You have an invitation. Choose your name and tank, then join.</p>
+      <p id="invited-home" class="note" hidden></p>
+      <p id="home-tip" class="note" hidden>To play in full screen, tap Share, then Add to Home Screen, and start your games from there.</p>
       <div id="mine"></div>
     </section>
     <p id="credit" class="note">Based on Scorched Earth by Wendell Hicken and the <a href="https://github.com/DigitalCyberSoft/scorchedearth-python" target="_blank" rel="noopener">Python port by DigitalCyberSoft</a>. A private, non-commercial tribute.</p>
@@ -47,8 +50,8 @@
     <h1>Join game</h1>
   </header>
   <form id="join">
-    <label for="code">Type the code your friend gave you</label>
-    <div class="row"><input id="code" placeholder="Game code" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go"><button class="go">Join</button></div>
+    <label for="code">Type the code your friend gave you, or paste the link</label>
+    <div class="row"><input id="code" placeholder="Code or link" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go"><button class="go">Join</button></div>
   </form>
 </main>
 

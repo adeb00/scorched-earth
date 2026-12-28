@@ -7,7 +7,9 @@ Private, invite-only and non-commercial.
 
 - **Engine:** keep the Python game engine and run it on the server.
 - **Screen:** replace the pygame UI with a web page built for phones.
-- **Login:** nickname plus room code. No passwords or accounts.
+- **Login:** nickname plus room code. No passwords or accounts. Each player has a permanent
+  number, and a phone proves who it belongs to with a secret (`people` and `devices` in
+  `server/store.py`). A login could be added later as one more secret for the same number.
 - **Hosting:** a small Debian VM on Proxmox at home, with rooms in a SQLite file.
 - **Access:** a free tunnel (Tailscale Funnel), so no router ports are opened and no
   domain or DNS changes are needed.
@@ -72,6 +74,7 @@ Two rules differ from the desktop version:
 - [x] The server accepts actions only from the player whose turn it is.
 - [x] A private key on each phone lets a player come back to their tank, also on
       another device.
+- [x] Invite people you have played with from inside the game.
 - [x] A time limit of one day, so one absent player cannot block the game.
 - [x] Everyone shops at the same time.
 - [x] People who were away see the turns they missed (up to 30).

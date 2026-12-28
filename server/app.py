@@ -22,7 +22,7 @@ from scorch import weapons
 from scorch.turns import SaveFormatError, TurnError
 
 from . import assets
-from .rooms import Room
+from .rooms import Room, clean_name
 from .store import Store
 
 WEB = Path(__file__).resolve().parent.parent / "web"
@@ -32,6 +32,7 @@ CODE_LENGTH = 5
 MAX_GAMES = 300
 MAX_SOCKETS = 300
 MAX_MINE = 20
+SECRET_LENGTH = range(20, 101)
 CLOCK_SECONDS = 20
 log = logging.getLogger("server")
 
@@ -57,6 +58,12 @@ class Limit:
 def hashed(key):
     """Players prove who they are with a secret key; only this hash is stored."""
     return hashlib.sha256(str(key).encode()).hexdigest()
+
+
+def secret_of(msg):
+    """The hashed secret that tells who sent this, or None from a page without one."""
+    secret = msg.get("me")
+    return hashed(secret) if isinstance(secret, str) and len(secret) in SECRET_LENGTH else None
 
 
 class Game:
@@ -121,6 +128,8 @@ class Game:
                     break
                 try:
                     if msg.get("type") == "mine":
+                        if "decline" in msg:
+                            await self.decline(msg)
                         await send(ws, await self.run(self._mine, msg))
                     elif msg.get("type") in ("create", "join", "resume"):
                         self.leave(seat, ws)
@@ -149,7 +158,73 @@ class Game:
                 room = None
             if room:
                 games.append(dict(room.summary(room.seat(hashed(key))), key=key))
-        return {"type": "mine", "games": games}
+        return {"type": "mine", "games": games, "invitations": self._invitations(msg)}
+
+    def _invitations(self, msg):
+        """Games this person can still join because somebody asked them."""
+        me = secret_of(msg)
+        person = me and self.store.person(me)
+        name = msg.get("name")
+        if person and isinstance(name, str) and name.strip():      # friends see a new name at once
+            self.store.rename(person, clean_name(name))
+        found = []
+        for room_id, sender in self.store.invitations(person)[:MAX_MINE] if person else []:
+            try:
+                room = self.store.load(room_id)
+            except SaveFormatError:
+                room = None
+            if room and room.open() and person not in [s.get("person") for s in room.seats]:
+                found.append({"code": room.code, "from": sender, "names": [s["name"] for s in room.seats]})
+        return found
+
+    async def decline(self, msg):
+        """Turn an invitation down, and tell the sender if they are looking."""
+        me, code = secret_of(msg), str(msg["decline"])
+        person = me and await self.run(self.store.person, me)
+        room_id = person and await self.run(self.store.find_code, code)
+        if not room_id:
+            return
+        async with self.using(room_id) as room:
+            sender = await self.run(self.store.decline, person, room_id)
+            for s in room.seats if room and sender else []:
+                if s.get("person") == sender:
+                    await self.send_to(room_id, s["key"], await self.run(self._friends, room_id, room, sender))
+
+    def _friends(self, room_id, room, person):
+        joined = {s.get("person") for s in room.seats}
+        friends = self.store.friends(person, room_id) if person else []
+        return {"type": "friends", "friends": [dict(f, state="joined") if f["id"] in joined else f for f in friends]}
+
+    def _social(self, room_id, room, player, msg):
+        """Requests about the people somebody has played with, from the lobby."""
+        person, other = room.seats[player].get("person"), msg.get("person")
+        if msg["type"] != "friends":
+            if not person or type(other) is not int:
+                raise TurnError("choose somebody from the list")
+            if msg["type"] == "unfriend":
+                self.store.unfriend(person, other)
+            elif not room.open():
+                raise TurnError("every place in this game is taken")
+            elif not self.store.invite(person, other, room_id):
+                raise TurnError("you can only invite people you have played with")
+        return self._friends(room_id, room, person)
+
+    def _identify(self, room_id, room, player, msg):
+        """Link a seat to the person on this phone, also in games from before people had
+        numbers.  Whoever opens a game with its key is the one who plays it from then on."""
+        me, seat = secret_of(msg), room.seats[player]
+        if not me:
+            return
+        person = self.store.person(me)
+        if person is None or msg["type"] != "resume":
+            person = self.store.enrol(me, clean_name(msg.get("name", seat["name"])), seat["icon"])
+        if msg["type"] == "join":
+            self.store.accept(person, room_id)
+        if seat.get("person") != person:
+            seat["person"] = person
+            self._save(room_id, room)
+            if room.gs:
+                self.store.meet(room)
 
     async def enter(self, ws, msg):
         if msg["type"] == "resume":
@@ -175,6 +250,7 @@ class Game:
             if old is not None and old is not ws:
                 await send(old, {"type": "replaced"})         # opened somewhere else
                 await old.close()
+            await self.run(self._identify, room_id, room, player, msg)
             if msg["type"] != "resume":
                 await send(ws, {"type": "key", "key": key, "code": room.code})
             if not room.gs:
@@ -238,6 +314,8 @@ class Game:
                     await self.send_to(room_id, me, await self.run(self._log, room_id, room, player, msg))
                 elif kind == "quit":
                     await self.remove(room_id, room, me)
+                elif kind in ("friends", "invite", "unfriend") and not room.gs:
+                    await self.send_to(room_id, me, await self.run(self._social, room_id, room, player, msg))
                 elif room.gs:
                     if await self.run(self._handle, room_id, room, player, msg):
                         await self.advance(room_id, room)
@@ -258,6 +336,7 @@ class Game:
                     await self.remove(room_id, room, room.seats[other]["key"], tell=True)
                 elif kind == "start":
                     await self.run(room.start, secrets.randbits(64))
+                    await self.run(self.store.meet, room)
                     for i, s in enumerate(room.seats):
                         await self.send_to(room_id, s["key"], await self.run(room.snapshot, i))
                     await self.advance(room_id, room)

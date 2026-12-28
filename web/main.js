@@ -27,6 +27,17 @@ function forget(key) {
   remember();
 }
 
+// Tells the server who we are, so that friends can invite us.  Made when the first game is
+// opened and kept secret: whoever has it is this person.
+let secret = localStorage.getItem("me");
+function whoAmI() {
+  if (!secret) {
+    secret = [...crypto.getRandomValues(new Uint8Array(24))].map((n) => n.toString(16).padStart(2, "0")).join("");
+    localStorage.setItem("me", secret);
+  }
+  return secret;
+}
+
 // ------------------------------------------------------------------- helpers
 function make(tag, props = {}, ...children) {
   const node = Object.assign(document.createElement(tag), props);
@@ -76,7 +87,7 @@ function connect(first) {
   ws.onopen = () => {
     retry = 0;
     $("offline").hidden = true;
-    ws.send(JSON.stringify(hello.type === "resume" ? { ...hello, seen: current?.seen } : hello));
+    ws.send(JSON.stringify({ ...hello, me: whoAmI(), ...(hello.type === "resume" && { seen: current?.seen }) }));
   };
   // Unpacking land takes a moment, so keep messages in the order they came.
   ws.onmessage = (event) => {
@@ -132,6 +143,12 @@ function receive(msg) {
     lobby = msg;
     current.code = msg.code;
     showLobby();
+    if (inviting()) send({ type: "friends" });
+  } else if (msg.type === "friends") {
+    const no = msg.friends.find((f) => f.state === "declined" && friends.some((o) => o.id === f.id && o.state === "invited"));
+    friends = msg.friends;
+    if (inviting()) redoSheet();
+    if (no) toast(`${no.name} can't join this game`);
   } else if (msg.type === "gone") {
     if (current) forget(current.key);
     leave();
@@ -153,6 +170,7 @@ function receive(msg) {
     else if (!game) {
       invite("");                     // that game is full, started or gone
       disconnect();
+      listGames();
     }
   } else if (msg.type === "game" && !sameGame(msg)) {
     lobby = null;
@@ -657,18 +675,28 @@ $("menu").onclick = () => sheet("Menu", () => [
   ]) }),
   make("p", { textContent: "Going back to the start screen keeps your place. If others are waiting for you, you have a day to come back." }),
   document.fullscreenEnabled || navigator.standalone ? null :
-    make("p", { textContent: "For full screen on iPhone: tap Share, then Add to Home Screen." }),
+    make("p", { textContent: "For full screen on iPhone: tap Share, then Add to Home Screen. To continue this game there, copy the link under Play on another device and paste it under Join game." }),
 ]);
 
 async function fullScreen() {
   $("sheet").close();
+  if (!document.fullscreenElement) return hideBars();
+  await document.exitFullscreen().catch(() => {});
+}
+async function hideBars() {
   try {
-    if (document.fullscreenElement) return await document.exitFullscreen();
     await document.documentElement.requestFullscreen({ navigationUI: "hide" });
     await screen.orientation?.lock?.("landscape");
   } catch {
     // Not every phone allows this; the game works without it.
   }
+}
+
+// Browsers only allow full screen after a tap, so Android phones get it on the way into a
+// game.  Apple's browsers have navigator.standalone: iPads keep their bars, iPhones can't.
+function hideBarsOnPhone() {
+  if (navigator.standalone === undefined && matchMedia("(pointer: coarse)").matches
+    && !matchMedia("(display-mode: fullscreen)").matches) hideBars();
 }
 
 // Leave the game or lobby for good.
@@ -679,9 +707,10 @@ function quit() {
 }
 
 // A link to copy or share.  Phones only allow the share menu on https pages.
-function linkSheet(title, text, hash) {
+function linkSheet(title, text, hash, first = () => []) {
   const url = `${location.origin}/#${hash}`;
   sheet(title, () => [
+    ...first(),
     make("p", { textContent: text }),
     make("input", { value: url, readOnly: true, ariaLabel: "Link", onclick: (e) => e.target.select() }),
     make("button", { textContent: "Copy link", onclick: async (e) => {
@@ -817,27 +846,45 @@ let invitation = "";
 function invite(code) {
   invitation = code;
   $("invited").hidden = !code;
+  // An iPhone opens links in the browser, even with the game on the Home Screen.
+  $("invited-home").hidden = !code || navigator.standalone !== false;
+  $("invited-home").textContent = `Do you play from your Home Screen? Open the game there, tap Join game and type ${code}.`;
   $("invited").parentElement.classList.toggle("invited", !!code);
   $("to-join").textContent = code ? `Join game ${code}` : "Join game";
   $("to-join").classList.toggle("go", !!code);
   $("create").classList.toggle("go", !code);
 }
 
-// Ask the server how each saved game is doing.
-function listGames() {
-  if (!mine.length) return $("mine").replaceChildren();
+// Ask the server how each saved game is doing and who invites us.
+function listGames(more = {}) {
+  if (!mine.length && !secret) return $("mine").replaceChildren();
   const ws = new WebSocket(address);
-  ws.onopen = () => ws.send(JSON.stringify({ type: "mine", keys: mine.map((g) => g.key) }));
+  ws.onopen = () => ws.send(JSON.stringify({ type: "mine", keys: mine.map((g) => g.key), me: secret, name: choices.name, ...more }));
   ws.onmessage = (event) => {
-    const { games } = JSON.parse(event.data);
+    const { games, invitations } = JSON.parse(event.data);
     ws.close();
+    $("create").classList.toggle("go", !invitation && !invitations.length);
+    $("invitations").replaceChildren(...invitations.map(({ code, from, names }) => {
+      const others = names.filter((name) => name !== from);
+      return make("div", {},
+        make("p", {}, make("strong", { textContent: from }), ` invites you to a game${others.length ? ` with ${others.join(", ")}` : ""}.`),
+        make("div", { className: "row" },
+          make("button", { textContent: "Join", className: "go", onclick: () => {
+            hideBarsOnPhone();
+            join(code);
+          } }),
+          make("button", { textContent: "No thanks", onclick: () => listGames({ decline: code }) })));
+    }));
     mine = mine.filter((g) => games.some((o) => o.key === g.key));
     remember();
     const order = ["you", "lobby", "others", "over"];
     const text = { you: "Your turn", others: "Waiting for others", over: "Finished" };
     games.sort((a, b) => order.indexOf(a.state) - order.indexOf(b.state));
     $("mine").replaceChildren(...(games.length ? [make("h2", { textContent: "Your games" })] : []),
-      ...games.map((g) => make("button", { onclick: () => resume(g.key) }, make("strong", { textContent: g.code }),
+      ...games.map((g) => make("button", { onclick: () => {
+        hideBarsOnPhone();
+        resume(g.key);
+      } }, make("strong", { textContent: g.code }),
         make("span", { textContent: g.names.length ? `with ${g.names.join(", ")}` : "only you" }),
         make(g.state === "you" ? "b" : "small", { textContent: text[g.state]
           || (g.names.length + 1 < g.people ? `${g.names.length + 1} of ${g.people} joined` : "Ready to start") }))));
@@ -854,15 +901,22 @@ $("name").oninput = () => {
   choices.name = $("name").value;
   save();
 };
+$("name").onchange = () => listGames();       // tells the server, so friends see the new name
 $("to-highscores").onclick = () => (location.href = `highscores${invitation && `#${invitation}`}`);
-$("create").onclick = () => connect({ type: "create", ...choices });
+$("create").onclick = () => {
+  hideBarsOnPhone();
+  connect({ type: "create", ...choices });
+};
 function join(code) {
   const known = mine.find((g) => g.code === code);
   if (known) return resume(known.key);
   connect({ type: "join", code, name: choices.name, icon: choices.icon });
 }
 $("to-join").onclick = () => {
-  if (invitation) return join(invitation);
+  if (invitation) {
+    hideBarsOnPhone();
+    return join(invitation);
+  }
   $("code").value = "";
   show("enter");
   $("code").focus();
@@ -870,10 +924,12 @@ $("to-join").onclick = () => {
 $("enter-back").onclick = () => setup();
 $("join").onsubmit = (event) => {
   event.preventDefault();
-  const code = $("code").value.trim().toUpperCase();
+  const code = $("code").value.trim().split("#").pop();   // A pasted link has the code after the #.
   if (!code) return toast("Type the code your friend gave you.");
   $("code").blur();
-  join(code);
+  hideBarsOnPhone();
+  if (code.startsWith("key=")) takeOver(code.slice(4));
+  else join(code.toUpperCase());
 };
 
 // --------------------------------------------------------------------- lobby
@@ -919,8 +975,41 @@ function showLobby() {
 $("invite").onclick = () => {
   current.shared = true;
   remember();
-  linkSheet("Invite friends", `Send this link, or let them type the code ${lobby.code}.`, lobby.code);
+  openInvite();
 };
+let friends = [];                     // people we have played with, for the open lobby
+const INVITE = "Invite friends";
+const inviting = () => lobby && $("sheet").open && $("sheet").querySelector("h1").textContent === INVITE;
+function openInvite() {
+  friends = [];
+  linkSheet(INVITE, `Send this link, or let them type the code ${lobby.code}.`, lobby.code, friendList);
+  send({ type: "friends" });
+}
+function friendList() {
+  if (!friends.length) return [make("p", { textContent: "After you have played with somebody, you can invite them here without a link." })];
+  const full = lobby.players.length > lobby.opponents.filter((kind) => kind === HUMAN).length;
+  const notes = { invited: "Invited", declined: "Can't join", joined: "Joined" };
+  return [
+    make("p", { textContent: full ? `Every place is taken.${lobby.you === 0 ? " Add a human opponent to invite somebody." : ""}`
+      : "Tap a name to invite them. They see it when they open the game." }),
+    ...friends.map((f) => make("div", { className: "friend" },
+      make("button", { disabled: full || !!f.state, onclick: () => send({ type: "invite", person: f.id }) },
+        make("strong", { textContent: f.name }), make("b", { textContent: notes[f.state] ?? playedWhen(f.time) })),
+      make("button", { textContent: "✕", ariaLabel: `Remove ${f.name} from this list`, onclick: () => sheet(`Remove ${f.name}?`, () => [
+        make("p", { textContent: "You can't invite each other until you play together again." }),
+        make("button", { textContent: "Remove", className: "go", onclick: () => {
+          send({ type: "unfriend", person: f.id });
+          openInvite();
+        } }),
+        make("button", { textContent: "Keep", onclick: openInvite }),
+      ]) }))),
+    make("h2", { textContent: "Somebody new" }),
+  ];
+}
+function playedWhen(time) {
+  const days = Math.floor((Date.now() / 1000 - time) / 86400);
+  return days < 1 ? "Played today" : days < 2 ? "Played yesterday" : `Played ${days} days ago`;
+}
 $("start").onclick = () => send({ type: "start" });
 // Only started games are kept, so Back gives this one up.  Ask first when friends would notice.
 $("lobby-back").onclick = () => {
@@ -963,8 +1052,10 @@ addEventListener("orientationchange", fit);  // Turning the phone end for end re
 new ResizeObserver(fit).observe($("field"));
 fill();
 findCamera();
+$("home-tip").hidden = navigator.standalone !== false || document.fullscreenEnabled;
 for (const kind of ["pointerup", "click", "keydown"]) addEventListener(kind, wakeSound);
 document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && !$("setup").hidden) listGames();
   if (!document.hidden && socket?.readyState === WebSocket.CLOSED && game) connect(hello);
 });
 // After a day of absence your turns are skipped until you touch the screen again.
@@ -973,18 +1064,18 @@ addEventListener("pointerdown", () => {
 });
 setInterval(() => game && !replay && !$("battle").hidden && info(), 30000);
 
+function takeOver(key) {
+  if (!mine.some((g) => g.key === key)) mine.push({ key });
+  remember();
+  resume(key);
+}
 // Links look like /#ABCDE (join a game) or /#key=... (take over from another device).
 function openLink() {
   const link = location.hash.slice(1);
   if (!link) return;
   history.replaceState(null, "", location.pathname);
   if (game || lobby) leave();
-  if (link.startsWith("key=")) {
-    const key = link.slice(4);
-    if (!mine.some((g) => g.key === key)) mine.push({ key });
-    remember();
-    return resume(key);
-  }
+  if (link.startsWith("key=")) return takeOver(link.slice(4));
   const known = mine.find((g) => g.code === link.toUpperCase());
   if (known) return resume(known.key);
   invite(link.slice(0, 5).toUpperCase());

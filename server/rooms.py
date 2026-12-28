@@ -58,8 +58,9 @@ def _whole(msg, key, low, high):
 class Room:
     """A lobby first, and a running game once `gs` is set.
 
-    Each seat is {"key", "name", "icon"}: a hash of the player's secret key and how
-    they look.  Seat numbers are tank numbers.  Computers come after the people."""
+    Each seat is {"key", "name", "icon", "person"}: a hash of the player's secret key,
+    how they look, and their permanent number in the store.  The number is missing in
+    older games and on phones that still have the old page.  Seat numbers are tank numbers.  Computers come after the people."""
 
     # Saved as JSON next to the engine's own data.
     FIELDS = ("code", "seats", "settings", "turn", "ready", "away", "quit",
@@ -120,6 +121,10 @@ class Room:
     def people(self):
         """How many people play, whether or not they have joined yet."""
         return self.opponents.count(HUMAN) + 1
+
+    def open(self):
+        """Whether somebody can still join."""
+        return not self.gs and len(self.seats) < self.people
 
     def join(self, msg, key):
         if self.gs:

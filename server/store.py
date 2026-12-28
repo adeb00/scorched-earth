@@ -2,6 +2,7 @@
 import json
 import sqlite3
 import time
+from itertools import permutations
 
 from scorch import turns
 from scorch.turns import SaveFormatError
@@ -10,6 +11,9 @@ from .rooms import Room
 
 KEEP_SECONDS = 14 * 24 * 3600          # a started game nobody has touched
 KEEP_LOBBY_SECONDS = 2 * 24 * 3600     # a game that never started
+KEEP_PEOPLE_SECONDS = 365 * 24 * 3600  # somebody who has not opened the game
+DAY = 24 * 3600
+MOST_FRIENDS = 30                      # shown in the list, the latest first
 TOP = 10                               # highscores kept for each number of rounds
 KEEP_REPLAYS = 30                      # per game, for people who missed some turns
 
@@ -25,7 +29,17 @@ class Store:
             "CREATE TABLE IF NOT EXISTS replays (game INTEGER, n INTEGER, text TEXT NOT NULL,"
             " PRIMARY KEY (game, n));"
             "CREATE TABLE IF NOT EXISTS shots (game INTEGER, n INTEGER, text TEXT NOT NULL,"
-            " PRIMARY KEY (game, n));")
+            " PRIMARY KEY (game, n));"
+            # A person has a permanent number, which is never used again.  Seats, friends and
+            # invitations use the number.  The hashed secrets that prove who somebody is are kept
+            # apart, so that one person can have several (devices now, a login later).
+            "CREATE TABLE IF NOT EXISTS people (id INTEGER PRIMARY KEY AUTOINCREMENT,"
+            " name TEXT NOT NULL, icon INTEGER NOT NULL, used REAL NOT NULL);"
+            "CREATE TABLE IF NOT EXISTS devices (secret TEXT PRIMARY KEY, person INTEGER NOT NULL);"
+            "CREATE TABLE IF NOT EXISTS friends (person INTEGER, friend INTEGER, time REAL NOT NULL,"
+            " PRIMARY KEY (person, friend));"
+            "CREATE TABLE IF NOT EXISTS invitations (person INTEGER, game INTEGER, sender INTEGER NOT NULL,"
+            " declined INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (person, game));")
 
         if not self._one("SELECT 1 FROM sqlite_master WHERE name = 'highscores'"):
             with self.db:
@@ -65,6 +79,84 @@ class Store:
         """The game number for a player's hashed key, or None."""
         return self._one("SELECT game FROM players WHERE key = ?", key)
 
+    # ---------------------------------------------------------------- people
+    def person(self, secret, now=None):
+        """The number of the person with this hashed secret, or None."""
+        found = self._one("SELECT person FROM devices WHERE secret = ?", secret)
+        if found is not None:
+            now = now or time.time()
+            with self.db:                       # at most one write a day
+                self.db.execute("UPDATE people SET used = ? WHERE id = ? AND used < ?", (now, found, now - DAY))
+        return found
+
+    def enrol(self, secret, name, icon):
+        """The person with this hashed secret, made if needed, now with this name and tank."""
+        person = self.person(secret)
+        with self.db:
+            if person is None:
+                person = self.db.execute("INSERT INTO people (name, icon, used) VALUES (?, ?, ?)",
+                                         (name, icon, time.time())).lastrowid
+                self.db.execute("INSERT INTO devices VALUES (?, ?)", (secret, person))
+            else:
+                self.db.execute("UPDATE people SET name = ?, icon = ? WHERE id = ?", (name, icon, person))
+        return person
+
+    def rename(self, person, name):
+        with self.db:
+            self.db.execute("UPDATE people SET name = ? WHERE id = ? AND name != ?", (name, person, name))
+
+    def meet(self, room):
+        """Everybody in this game can invite each other from now on."""
+        people = {s["person"] for s in room.seats if s.get("person")}
+        with self.db:
+            self.db.executemany("INSERT OR REPLACE INTO friends VALUES (?, ?, ?)",
+                                [(a, b, time.time()) for a, b in permutations(people, 2)])
+
+    def friends(self, person, room_id):
+        """People this person has played with, and whether they are invited to a game."""
+        return [{"id": i, "name": name, "icon": icon, "time": round(when),
+                 "state": None if declined is None else "declined" if declined else "invited"}
+                for i, name, icon, when, declined in self.db.execute(
+                    "SELECT p.id, p.name, p.icon, f.time, i.declined FROM friends f"
+                    " JOIN people p ON p.id = f.friend"
+                    " LEFT JOIN invitations i ON i.person = p.id AND i.game = ?"
+                    " WHERE f.person = ? ORDER BY f.time DESC, p.id LIMIT ?", (room_id, person, MOST_FRIENDS))]
+
+    def unfriend(self, person, other):
+        """Neither can invite the other until they play together again."""
+        with self.db:
+            for a, b in ((person, other), (other, person)):
+                self.db.execute("DELETE FROM friends WHERE person = ? AND friend = ?", (a, b))
+                self.db.execute("DELETE FROM invitations WHERE person = ? AND sender = ?", (a, b))
+
+    def invite(self, sender, person, room_id):
+        """Returns False if they have not played together.  A refusal stays a refusal."""
+        if not self._one("SELECT 1 FROM friends WHERE person = ? AND friend = ?", sender, person):
+            return False
+        with self.db:
+            self.db.execute("INSERT OR IGNORE INTO invitations (person, game, sender) VALUES (?, ?, ?)",
+                            (person, room_id, sender))
+        return True
+
+    def invitations(self, person):
+        """(game number, name of the sender) for each open invitation, the newest first."""
+        return self.db.execute(
+            "SELECT i.game, p.name FROM invitations i JOIN people p ON p.id = i.sender"
+            " WHERE i.person = ? AND NOT i.declined ORDER BY i.game DESC", (person,)).fetchall()
+
+    def decline(self, person, room_id):
+        """Returns the sender's number, or None without an open invitation."""
+        sender = self._one("SELECT sender FROM invitations WHERE person = ? AND game = ? AND NOT declined",
+                           person, room_id)
+        with self.db:
+            self.db.execute("UPDATE invitations SET declined = 1 WHERE person = ? AND game = ?", (person, room_id))
+        return sender
+
+    def accept(self, person, room_id):
+        with self.db:
+            self.db.execute("DELETE FROM invitations WHERE person = ? AND game = ?", (person, room_id))
+
+    # ----------------------------------------------------------------- games
     def find_code(self, code):
         return self._one("SELECT id FROM games WHERE code = ?", code)
 
@@ -132,11 +224,16 @@ class Store:
     def delete(self, room_id):
         with self.db:
             for table, column in (("games", "id"), ("players", "game"), ("replays", "game"),
-                                  ("shots", "game")):
+                                  ("shots", "game"), ("invitations", "game")):
                 self.db.execute(f"DELETE FROM {table} WHERE {column} = ?", (room_id,))
 
     def clean(self, now):
-        """Delete games that nobody has used for a long time."""
+        """Delete games and people that have not been seen for a long time."""
+        gone = self.db.execute("SELECT id FROM people WHERE used < ?", (now - KEEP_PEOPLE_SECONDS,)).fetchall()
+        with self.db:
+            for table, column in (("devices", "person"), ("friends", "person"), ("friends", "friend"),
+                                  ("invitations", "person"), ("invitations", "sender"), ("people", "id")):
+                self.db.executemany(f"DELETE FROM {table} WHERE {column} = ?", gone)
         for (room_id,) in self.db.execute(
                 "SELECT id FROM games WHERE used < ? OR (game IS NULL AND used < ?)",
                 (now - KEEP_SECONDS, now - KEEP_LOBBY_SECONDS)).fetchall():
