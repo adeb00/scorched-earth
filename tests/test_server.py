@@ -238,17 +238,42 @@ class RoomTests(unittest.TestCase):
         self.assertEqual(room.opponents, [5, 0])
 
     def test_a_better_computer_lands_closer(self):
-        def miss(skill):
+        def miss(skill, shots_before=30):
             total = 0
             for seed in range(12):
                 gs = make_room(seed, opponents=[7]).gs
                 foe, tank = gs.tanks
-                tank.skill = skill
+                tank.skill, tank.ai_tries = skill, shots_before
                 angle, power, _ = ai.take_turn(gs, tank)
                 total += min(300, abs(ai._fly(gs, tank, angle, power)[0] - foe.x))
             return total
         self.assertLess(miss(5) * 2, miss(3))
         self.assertLess(miss(3), miss(1))
+        self.assertLess(miss(5) * 3, miss(5, shots_before=0))      # it has to find the range first
+
+    def test_good_computers_do_not_all_start_with_whoever_has_no_shield(self):
+        def targets(**changes):
+            seen = set()
+            for seed in range(8):
+                gs = make_room(seed, opponents=[7, 7, 7]).gs
+                for t in gs.tanks:
+                    t.health, t.shield_hp = 100, 100 if t.player_index else 0
+                for name, value in changes.items():
+                    setattr(gs.tanks[2], name, value)
+                with mock.patch.object(ai, "_best_shot", return_value=(45, 500)) as aim:
+                    ai.take_turn(gs, gs.tanks[1])
+                seen.add(aim.call_args.args[2].player_index)
+            return seen
+        self.assertEqual(targets(), {0, 2, 3})
+        self.assertEqual(targets(health=40), {2})                  # but they do finish off a damaged one
+
+    def test_computers_find_the_range_again_every_round(self):
+        gs = make_room(1, opponents=[7]).gs
+        tank = gs.tanks[1]
+        ai.take_turn(gs, tank)
+        self.assertEqual(tank.ai_tries, 1)
+        gs._reset_round_tanks()
+        self.assertEqual(tank.ai_tries, 0)
 
     def test_computers_get_different_random_names(self):
         games = []

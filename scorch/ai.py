@@ -359,6 +359,10 @@ def _duck_roof(state, tank, angle, power):
 # the right shot and then miss by a random distance.
 # ---------------------------------------------------------------------------
 SKILL_ERROR = {2: 120, 3: 60, 4: 30, 5: 12}         # typical miss, in pixels
+# Like people, they need a few shots to find the range.  The first shot of a round misses by
+# this much more, and every next shot by RANGING times as much as the one before.
+FIRST_ERROR = 150
+RANGING = 0.7
 
 
 def _turn_skilled(state, tank):
@@ -368,12 +372,14 @@ def _turn_skilled(state, tank):
     foes = [t for t in state.tanks if t.alive and t is not tank and not _friendly(state, tank, t)]
     if not foes:
         return _clamp_ang(tank.angle), _clamp_pow(tank.power), weapon
-    if tank.skill >= 4:                             # the good ones finish off the weakest
-        least = min(t.health + t.shield_hp for t in foes)
-        foes = [t for t in foes if t.health + t.shield_hp == least]
+    if tank.skill >= 4:                             # the good ones finish off the most damaged
+        # Shields do not count, or they would all start with whoever has not bought one.
+        least = min(t.health for t in foes)
+        foes = [t for t in foes if t.health == least]
     target = foes[state.rng.pick(len(foes))]
     angle, power = _best_shot(state, tank, target)
-    typical = SKILL_ERROR[tank.skill]
+    typical = SKILL_ERROR[tank.skill] + FIRST_ERROR * RANGING ** tank.ai_tries
+    tank.ai_tries += 1                              # back to 0 when a round starts
     error = sum(state.rng.uniform(-typical, typical) for _ in range(3))     # close to a bell curve
     far = max(1.0, abs(target.x - tank.x))
     # Range grows with the square of the power.  Never fall so short that it hits itself.

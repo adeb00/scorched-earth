@@ -104,6 +104,9 @@ next to a human opponent before the game starts, then their name. They see it on
 There are no accounts. Each phone keeps a secret that tells the server who it is, so another
 browser, or the Home Screen version on an iPhone, counts as a different player.
 
+Computer players need a few shots to find the range, and start again every round. The better
+ones find it more exactly.
+
 Computer players say something before every shot and when they are destroyed, with the
 lines of the original game. To change them, edit `scorch/talk1.cfg` (attack) and
 `scorch/talk2.cfg` (last words), one line each.
