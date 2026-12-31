@@ -62,6 +62,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--mark); outl
 #found canvas { flex: none; } #found strong { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #found small { font-size: 18px; color: var(--soft); white-space: nowrap; } #found b { color: var(--mark); white-space: nowrap; }
 #sheet > div > table { grid-column: 1 / -1; max-width: none; } #sheet :is(th, td):first-child { text-align: left; } #sheet > div > .versus { grid-column: 1 / -1; }
+#sheet > div > .challenge { grid-column: 1 / -1; justify-self: start; white-space: nowrap; }
 .versus { font-size: 28px; text-align: center; color: var(--mark); } #ranks-body .versus { margin-bottom: 8px; }
 #mine button { width: 100%; display: flex; align-items: center; gap: 8px; text-align: left; margin-bottom: 6px; }
 #mine span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

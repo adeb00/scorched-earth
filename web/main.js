@@ -1005,7 +1005,7 @@ function showPlayer(player) {
   const cells = (tag, ...texts) => make("tr", {}, ...texts.map((t) => make(tag, {}, t)));
   const fill = () => [
     played ? versus(player, name) : make("p", { textContent: "You have not finished a game with just the two of you yet. Computer players may join in." }),
-    make("button", { className: "go", textContent: `Start game against ${name}`, onclick: () => challenge(id) }),
+    make("button", { className: "go challenge", textContent: `Start game against ${name}`, onclick: () => challenge(id) }),
     played && !games ? make("p", { className: "note", textContent: text }) : null,
     games?.length ? make("table", {},
       make("thead", {}, cells("th", "Date", "Result", "You", name, "Rounds", "Computers")),
