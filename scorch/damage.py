@@ -60,6 +60,12 @@ def _tank_center(t):
     return t.x, t.y
 
 
+def _body_gap(tank, x, y):
+    """Distance from a point to the nearest part of the area where shots hit the tank."""
+    return math.hypot(max(0, abs(tank.x - x) - tank.half_width),
+                      max(0, y - tank.y, tank.y - C.TANK_HIT_HEIGHT - y))
+
+
 def shield_gate(tank, amount):
     """FUN_4191_0034.  Returns (overflow_to_health, absorbed_by_shield)."""
     if tank.shield_hp != 0 and amount != 0:
@@ -185,6 +191,10 @@ def explode(state, cx, cy, radius, carve=True, spare=None, most=None):
     Per-tank loop (:87-126): for each living tank, d = dist(center); if d < R,
     dmg = ROUND((R - d) * 100 / R) -> FUN_4912_04b2.  Strict d < R gate (:106).
 
+    Not in the original: the distance is measured to the middle of the tank's base, so a
+    small blast could touch the side of a tank without harming it.  A blast that reaches
+    the body now does at least a little damage, up to NEAR_MISS_MOST.
+
     `state.current_weapon` is the weapon whose blast this is (set by the caller
     in weapon_behaviors.detonate, the latch site mirroring DAT_5f38_e344); a
     kill triggered inside the radial loop reads it for the death-blast radius.
@@ -200,11 +210,15 @@ def explode(state, cx, cy, radius, carve=True, spare=None, most=None):
             continue
         tx, ty = _tank_center(tank)
         d = math.hypot(tx - cx, ty - cy)
+        dmg = 0
         if d < radius:
             dmg = round((radius - d) * C.FALLOFF_NUM / radius)
-            if most is not None:
-                dmg = min(dmg, most)
-            apply_tank_damage(state, tank, dmg)
+        gap = _body_gap(tank, cx, cy)
+        if gap < radius:
+            dmg = max(dmg, math.ceil((radius - gap) * C.NEAR_MISS_MOST / radius))
+        if most is not None:
+            dmg = min(dmg, most)
+        apply_tank_damage(state, tank, dmg)             # ignores a damage of 0
 
 
 def direct_hit(state, tank):

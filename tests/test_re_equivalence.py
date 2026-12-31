@@ -164,7 +164,11 @@ def test_damage_falloff():
         victim.shield_hp = 0
         victim.alive = True
         h0 = victim.health
-        damage.explode(gs, cx, cy, R, carve=False)
+        most, C.NEAR_MISS_MOST = C.NEAR_MISS_MOST, 0     # our own addition, not in the original
+        try:
+            damage.explode(gs, cx, cy, R, carve=False)
+        finally:
+            C.NEAR_MISS_MOST = most
         return h0 - victim.health
 
     def ref_dmg(R, dx, dy):

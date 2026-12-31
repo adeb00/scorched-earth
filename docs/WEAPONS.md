@@ -22,6 +22,10 @@ out, down to nothing at the edge:
 
     damage = (radius - distance) * 100 / radius
 
+The distance is measured to the middle of the tank's base. A blast that only touches the
+side or top of a tank still does some damage: up to 30 right beside it, and less further
+away.
+
 - A direct hit on a tank without a shield destroys it, whatever the radius. Harmless
   weapons are the exception.
 - A shield takes the damage first. What it cannot take goes to the tank.
@@ -143,7 +147,7 @@ These do no damage themselves, but a tank can still fall.
 - **From the original program:** the prices, bundles, arms levels, shield health and the
   damage formula. The blast radii are recorded in the code as original values too, except
   the one for Plasma Blast.
-- **Our own choice:** the radius of Plasma Blast, how napalm flows, and how Diggers and
-  Sandhogs tunnel. That includes the range and damage of a Sandhog. The original manual
+- **Our own choice:** the damage of a blast that only touches a tank, the radius of
+  Plasma Blast, how napalm flows, and how Diggers and Sandhogs tunnel. That includes the range and damage of a Sandhog. The original manual
   gives no numbers for those. It only says that each warhead has "a small but powerful
   charge, which can destroy an enemy tank from beneath".

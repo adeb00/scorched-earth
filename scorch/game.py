@@ -1528,11 +1528,11 @@ class GameState:
                 return ("terrain", None, x, self.h - 2)
             for t in self.tanks:
                 if t.alive and t is not proj.owner and \
-                        abs(t.x - x) <= t.half_width and 0 <= (t.y - y) <= 10:
+                        abs(t.x - x) <= t.half_width and 0 <= (t.y - y) <= C.TANK_HIT_HEIGHT:
                     return ("tank", t, x, y)
                 # a tank can hit itself only after the shell has left the muzzle
                 if t is proj.owner and abs(t.x - x) <= t.half_width and \
-                        0 <= (t.y - y) <= 10 and proj.armed and \
+                        0 <= (t.y - y) <= C.TANK_HIT_HEIGHT and proj.armed and \
                         math.hypot(x - proj.owner.x, y - (proj.owner.y - 4)) > 16:
                     return ("tank", t, x, y)
             if 0 <= x < self.w and 0 <= y < self.h and self.terrain.is_dirt(x, y):

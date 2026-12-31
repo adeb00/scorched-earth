@@ -4,7 +4,7 @@ import json
 import math
 import unittest
 
-from scorch import ai, constants as C, physics, weapons
+from scorch import ai, constants as C, damage, physics, weapons
 from scorch.game import AIM
 from scorch.objects import Projectile
 from scorch.weapon_behaviors import fire_laser
@@ -166,6 +166,36 @@ class WeaponTests(unittest.TestCase):
                     room.gs.terrain.grid[:, GROUND:] = C.COL_SKY
                     room.gs.tanks[0].x, room.gs.tanks[0].y = x, 430
                     fire(room, slot_of[name], angle, 150)
+
+
+class NearMissTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.gs = make_range().gs
+
+    def blast(self, dx, dy, radius=10, **options):
+        """The damage of a blast this far from the middle of the target's base."""
+        gs, tank = self.gs, self.gs.tanks[1]
+        tank.health, tank.alive = C.TANK_DEFAULT_HEALTH, True
+        damage.explode(gs, tank.x + dx, tank.y + dy, radius, carve=False, **options)
+        return C.TANK_DEFAULT_HEALTH - tank.health
+
+    def test_a_blast_that_touches_a_tank_does_limited_damage(self):
+        for dx, dy in ((8, 0), (-8, 0), (10, 0), (10, 1), (8, -8), (10, -17), (0, -19), (16, 0)):
+            with self.subTest(dx=dx, dy=dy):
+                self.assertGreater(self.blast(dx, dy), 0)
+                self.assertLessEqual(self.blast(dx, dy), C.NEAR_MISS_MOST)
+
+    def test_damage_falls_with_distance_until_the_blast_misses(self):
+        found = [self.blast(dx, 0) for dx in range(8, 20)]
+        self.assertEqual(found, sorted(found, reverse=True))
+        self.assertEqual(self.blast(17, 0), 0)
+        self.assertEqual(self.blast(0, -20), 0)
+
+    def test_stronger_blasts_and_limits_stay_as_they_were(self):
+        self.assertEqual(self.blast(0, 0), 100)
+        self.assertEqual(self.blast(10, 0, radius=20), 50)
+        self.assertEqual(self.blast(8, 0, most=5), 5)
 
 
 class GuidanceTests(unittest.TestCase):
