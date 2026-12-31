@@ -180,6 +180,8 @@ PALETTE_CYCLE_HZ = 70             # VGA mode-13h vertical refresh (retrace-gated
 # Damage / terrain (catalog 11 - RESOLVED unless noted)
 # ---------------------------------------------------------------------------
 FALLOFF_NUM = 100.0               # DAT_5f38_52aa: damage% = (R - d)*100/R
+NEAR_MISS_MOST = 30               # our own: damage of a blast that only touches a tank's side
+TANK_HIT_HEIGHT = 10              # shots hit a tank up to this far above its base
 FALL_DMG_PER_PIXEL = 2            # DAT_5f38_5164: fall damage = 2*pixels
 FALL_ON_ENEMY_VICTIM_BONUS = 50   # victim takes accum + 50 (FUN_2975_048c.c:57)
 FALL_ON_ENEMY_FALLER_BASE = 10    # faller takes accum/2 + 10
