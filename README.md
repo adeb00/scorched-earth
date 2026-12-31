@@ -99,8 +99,16 @@ On Android the game goes full screen when you start or join one. On an iPhone, a
 Home Screen for that. Links still open in the iPhone's browser, so to join from the Home Screen,
 tap Join game and type the code or paste the link.
 
-After you have played with somebody, you can invite them without a link: tap Invite
-next to a human opponent before the game starts, then their name. They see it on the start screen the next time they open the game.
+To play against somebody without sending a link, tap **Players** on the start screen, choose them
+from the people you have played with or search their name, and tap Start game. You can find
+everybody who has started or joined a game on the server, also if you have not played together. To
+invite more people you have played with, tap Invite next to a human opponent before the game
+starts. They see it on the start screen the next time they open the game.
+
+**Players** also shows your score against each person: how many games you won and lost, and the
+latest ones. Every finished game with the two of you and no other people counts, with or without
+computer players. The higher final score wins, and whoever quits for good loses.
+
 There are no accounts. Each phone keeps a secret that tells the server who it is, so another
 browser, or the Home Screen version on an iPhone, counts as a different player.
 

@@ -54,6 +54,15 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--mark); outl
 .friend { display: flex; gap: 6px; } .friend button { min-height: 44px; }
 .friend button:first-child { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; text-align: left; }
 .friend strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .friend b { white-space: nowrap; font-size: 18px; }
+#search { width: min(260px, 45vw); }
+#found { flex: 1; overflow-y: auto; display: grid; gap: 6px; align-content: start;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); padding: 6px var(--r) calc(6px + var(--b)) var(--l); }
+#found > .note { grid-column: 1 / -1; margin: 0; }
+#found button { min-width: 0; min-height: 48px; display: flex; align-items: center; gap: 8px; text-align: left; }
+#found canvas { flex: none; } #found strong { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#found small { font-size: 18px; color: var(--soft); white-space: nowrap; } #found b { color: var(--mark); white-space: nowrap; }
+#sheet > div > table { grid-column: 1 / -1; max-width: none; } #sheet :is(th, td):first-child { text-align: left; } #sheet > div > .versus { grid-column: 1 / -1; }
+.versus { font-size: 28px; text-align: center; color: var(--mark); } #ranks-body .versus { margin-bottom: 8px; }
 #mine button { width: 100%; display: flex; align-items: center; gap: 8px; text-align: left; margin-bottom: 6px; }
 #mine span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #mine b { color: var(--mark); white-space: nowrap; } #mine small { color: var(--soft); white-space: nowrap; font-size: 18px; }

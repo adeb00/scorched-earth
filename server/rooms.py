@@ -416,6 +416,19 @@ class Room:
                 for i, s in enumerate(self.seats)
                 if i not in self.quit and self.gs.tanks[i].score > 0]
 
+    def duel(self):
+        """The result between two people who finished a game without other people, whatever the
+        computers did: [(person, score, result), ...] with result 1 = won, 0 = draw, -1 = lost.
+        The higher score wins, but whoever left for good has lost.  None for other games."""
+        if not self.gs or self.gs.phase != GAME_OVER or len(self.seats) != 2:
+            return None
+        people = [s.get("person") for s in self.seats]
+        if None in people or people[0] == people[1]:
+            return None
+        a, b = (self.gs.tanks[i].score for i in range(2))
+        won = (1 in self.quit) - (0 in self.quit) or (a > b) - (a < b)
+        return [(people[0], a, won), (people[1], b, -won)]
+
     def overview(self, online):
         """What the admin page shows.  `online` holds the hashed keys now connected."""
         gs, waiting = self.gs, self.waiting()

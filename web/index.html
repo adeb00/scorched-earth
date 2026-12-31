@@ -20,7 +20,7 @@
 <body>
 
 <main id="setup" class="screen" hidden>
-  <header class="bar"><h1>Scorched Earth</h1><button id="to-highscores" class="quiet">Highscores</button></header>
+  <header class="bar"><h1>Scorched Earth</h1><button id="to-players" class="quiet">Players</button><button id="to-highscores" class="quiet">Highscores</button></header>
   <div class="columns">
     <section>
       <label for="name">Your name</label>
@@ -43,6 +43,15 @@
     </section>
     <p id="credit" class="note">Based on Scorched Earth by Wendell Hicken and the <a href="https://github.com/DigitalCyberSoft/scorchedearth-python" target="_blank" rel="noopener">Python port by DigitalCyberSoft</a>. A private, non-commercial tribute.</p>
   </div>
+</main>
+
+<main id="players" class="screen" hidden>
+  <header class="bar">
+    <button id="players-back" class="quiet">Back</button>
+    <h1>Players</h1>
+    <input id="search" type="search" placeholder="Search a name" aria-label="Search a name" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="search">
+  </header>
+  <div id="found" aria-live="polite"></div>
 </main>
 
 <main id="enter" class="screen" hidden>

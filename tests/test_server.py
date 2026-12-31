@@ -530,6 +530,50 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
         ws = await self.enter(type="mine", keys=[], me=me, **more)
         return [(i["code"], i["from"], i["names"]) for i in (await self.until(ws, "mine"))["invitations"]]
 
+    async def players(self, me, **more):
+        ws = await self.enter(type="players", me=me, **more)
+        return (await self.until(ws, "players"))["players"]
+
+    async def test_somebody_new_can_be_found_and_invited(self):
+        me, bob = "ann" * 9, "bob" * 9
+        await self.create(me=bob, name="Bob")
+        self.assertEqual(await self.players(me), [])
+        (found,) = await self.players(me, search=" bO ")                     # before Ann has played at all
+        self.assertEqual((found["name"], found["time"], found["won"]), ("Bob", None, 0))
+        for search in ("x", "%", "", None, 5):
+            self.assertEqual(await self.players(me, search=search), [], search)
+        ann, _, code = await self.create(opponents=[0, 6], me=me)
+        await ann.send_json({"type": "invite", "person": found["id"]})
+        (friend,) = (await self.until(ann, "friends"))["friends"]
+        self.assertEqual((friend["name"], friend["time"], friend["state"]), ("Bob", None, "invited"))
+        self.assertEqual(await self.mine(bob), [(code, "Ann", ["Ann"])])
+        self.assertEqual([p["name"] for p in await self.players(me, search="n")], [])       # not herself
+
+    async def test_final_scores_show_the_record(self):
+        me, bob = "ann" * 9, "bob" * 9
+        ann, key, code = await self.create(opponents=[0], me=me)
+        other = await self.enter(type="join", code=code, name="Bob", icon=1, me=bob)
+        await self.until(other, "lobby")
+        await ann.send_json({"type": "start"})
+        self.assertNotIn("record", await self.until(ann, "status"))
+        await self.client.close()
+        store = Store(self.database)
+        game = store.find_code(code)
+        room = store.load(game)
+        room.gs.phase, room.gs.tanks[1].score = GAME_OVER, 900
+        store.save(game, room)
+        store.db.close()
+        self.client = await self.start()
+        status = await self.until(await self.enter(type="resume", key=key, me=me), "status")
+        self.assertEqual(status["record"], {"won": 0, "lost": 1, "drawn": 0})
+        (found,) = await self.players(bob)
+        self.assertEqual((found["name"], found["won"], found["lost"]), ("Ann", 1, 0))
+        ws = await self.enter(type="players", me=bob, person=found["id"])
+        (duel,) = (await self.until(ws, "duels"))["games"]
+        self.assertEqual((duel["score"], duel["result"], duel["computers"]), (900, 1, 0))
+        ws = await self.enter(type="players", me="eve" * 9, person=found["id"])
+        self.assertEqual((await self.until(ws, "duels"))["games"], [])
+
     async def play_together(self, ann, bob):
         """A started game, so that these two can invite each other."""
         ws, _, code = await self.create(opponents=[0], me=ann)
@@ -549,7 +593,7 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
             return (await self.until(ann, "friends"))["friends"]
         (friend,) = await ask(type="friends")
         self.assertEqual((friend["name"], friend["icon"], friend["state"]), ("Bob", 1, None))
-        for person in (friend["id"] + 1, 999, None, "1", True):            # Eve is a stranger
+        for person in (friend["id"] - 1, 999, 0, -1, 2 ** 70, None, "1", True):     # Ann herself, or nobody
             await ann.send_json({"type": "invite", "person": person})
             await self.until(ann, "error")
         self.assertEqual(await self.mine(bob), [])
@@ -606,7 +650,10 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.until(ann, "friends"))["friends"], [])
         self.assertEqual(await self.mine(bob), [])
         await ann.send_json({"type": "invite", "person": person})
-        self.assertIn("played with", (await self.until(ann, "error"))["text"])
+        self.assertIn("can't invite", (await self.until(ann, "error"))["text"])
+        self.assertEqual((await self.players(me, search="bob"), await self.players(bob, search="ann")), ([], []))
+        await self.play_together(me, bob)                                    # friends again
+        self.assertEqual([p["name"] for p in await self.players(me)], ["Bob"])
 
     async def test_games_from_before_there_were_people_make_friends_too(self):
         ann, ann_key, code = await self.create(opponents=[0])
@@ -808,6 +855,51 @@ class StoreTests(unittest.TestCase):
         store.clean(later)
         self.assertEqual((store.person("a", later), store.person("b"), store.friends(ann, 0)), (ann, None, []))
         self.assertGreater(store.enrol("b", "Bob", 2), bob)     # numbers are not used again
+
+    def test_games_between_two_people_are_counted(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = str(Path(folder) / "rooms.sqlite3")
+            store = Store(path)
+            ann, bob, cy = (store.enrol(name, name, 1) for name in ("Ann", "Bob", "Cy"))
+
+            def play(code, scores, people=(ann, bob), **more):
+                room = finished(code, scores, **more)
+                for seat, person in zip(room.seats, people):
+                    seat["person"] = person
+                game = store.add(room)
+                store.save(game, room)                              # is not counted twice
+                return game
+            game = play("A", {"Ann": 100, "Bob": 300})              # the computer has the most
+            play("B", {"Ann": 100, "Bob": -20}, rounds=3)
+            play("C", {"Ann": 900, "Bob": 20}, left=[0])            # leaving loses
+            play("D", {"Ann": 50, "Bob": 50})
+            play("E", {"Ann": 9, "Bob": 5, "Cy": 7}, (ann, bob, cy))
+            play("F", {"Ann": 9, "Cy": 5}, (ann, cy))
+            play("G", {"Ann": 9, "Ann2": 5}, (ann, ann))
+            play("H", {"Ann": 9, "Old": 5}, (ann,))
+            expected = {"won": 1, "lost": 2, "drawn": 1}
+            self.assertEqual(store.record(ann, bob), expected)
+            self.assertEqual(store.record(bob, ann), {"won": 2, "lost": 1, "drawn": 1})
+            self.assertEqual({(d["score"], d["other_score"], d["result"], d["rounds"], d["computers"])
+                              for d in store.duels(ann, bob)},
+                             {(100, 300, -1, 1, 1), (100, -20, 1, 3, 1), (900, 20, -1, 1, 1), (50, 50, 0, 1, 1)})
+            with store.db:
+                store.db.execute("DROP TABLE duels")                # finished before this was kept
+            store.db.close()
+            store = Store(path)
+            self.addCleanup(store.db.close)
+            self.assertEqual(store.record(ann, bob), expected)
+            store.delete(game)
+            self.assertEqual(store.record(ann, bob), expected)
+
+    def test_search_finds_the_best_match_first(self):
+        store = Store(":memory:")
+        me = store.enrol("me", "Me", 1)
+        for name in ("Joanna", "Ann", "Hannah", "Émile"):
+            store.enrol(name, name, 1)
+        self.assertEqual([p["name"] for p in store.players(me, "ANN")][0], "Ann")
+        self.assertEqual(len(store.players(me, "ann")), 3)
+        self.assertEqual([p["name"] for p in store.players(me, "émi")], ["Émile"])
 
     def test_old_games_and_replays_are_deleted(self):
         store = Store(":memory:")

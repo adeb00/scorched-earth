@@ -14,6 +14,9 @@ KEEP_LOBBY_SECONDS = 2 * 24 * 3600     # a game that never started
 KEEP_PEOPLE_SECONDS = 365 * 24 * 3600  # somebody who has not opened the game
 DAY = 24 * 3600
 MOST_FRIENDS = 30                      # shown in the list, the latest first
+MOST_FOUND = 20                        # people shown for one search
+MOST_INVITED = 20                      # people asked for one game
+MOST_DUELS = 20                        # latest games shown against one person
 TOP = 10                               # highscores kept for each number of rounds
 KEEP_REPLAYS = 30                      # per game, for people who missed some turns
 
@@ -39,7 +42,10 @@ class Store:
             "CREATE TABLE IF NOT EXISTS friends (person INTEGER, friend INTEGER, time REAL NOT NULL,"
             " PRIMARY KEY (person, friend));"
             "CREATE TABLE IF NOT EXISTS invitations (person INTEGER, game INTEGER, sender INTEGER NOT NULL,"
-            " declined INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (person, game));")
+            " declined INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (person, game));"
+            # Who removed whom from their list.  It works both ways, until they play together again.
+            "CREATE TABLE IF NOT EXISTS blocks (person INTEGER, other INTEGER, PRIMARY KEY (person, other));")
+        self.db.create_function("fold", 1, lambda text: str(text).casefold())   # LOWER() only knows a-z
 
         if not self._one("SELECT 1 FROM sqlite_master WHERE name = 'highscores'"):
             with self.db:
@@ -55,6 +61,28 @@ class Store:
                 self.db.execute("ALTER TABLE highscores ADD COLUMN cash INTEGER NOT NULL DEFAULT 0")
                 self.db.execute("UPDATE highscores SET cash = IFNULL((SELECT json_extract(info, '$.settings.cash')"
                                 " FROM games WHERE games.code = highscores.code), 0)")
+
+        if not self._one("SELECT 1 FROM sqlite_master WHERE name = 'duels'"):
+            with self.db:
+                # Finished games between two people, one row for each of them.  Kept after the game is gone.
+                self.db.execute("CREATE TABLE duels (code TEXT, person INTEGER, other INTEGER NOT NULL,"
+                                " score INTEGER NOT NULL, other_score INTEGER NOT NULL, result INTEGER NOT NULL,"
+                                " rounds INTEGER NOT NULL, computers INTEGER NOT NULL, time REAL NOT NULL,"
+                                " PRIMARY KEY (code, person))")
+                self.db.execute("CREATE INDEX duels_people ON duels (person, other)")
+                for room_id in self.recent():        # games that finished before this was kept
+                    _, used, room = self.look(room_id)
+                    if room:
+                        self._add_duel(room, used)
+
+    def _add_duel(self, room, now):
+        """Remember who won a finished game between two people.  Doing it again changes nothing."""
+        if duel := room.duel():
+            self.db.executemany(
+                "INSERT OR IGNORE INTO duels VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                [(room.code, person, other, score, other_score, result, room.settings["rounds"],
+                  len(room.gs.tanks) - 2, now)
+                 for (person, score, result), (other, other_score, _) in permutations(duel, 2)])
 
     def _add_highscores(self, room, now):
         """Remember the scores of a finished game.  Doing it again changes nothing."""
@@ -117,16 +145,48 @@ class Store:
         with self.db:
             self.db.executemany("INSERT OR REPLACE INTO friends VALUES (?, ?, ?)",
                                 [(a, b, time.time()) for a, b in permutations(people, 2)])
+            self.db.executemany("DELETE FROM blocks WHERE person = ? AND other = ?", list(permutations(people, 2)))
 
     def friends(self, person, room_id):
-        """People this person has played with, and whether they are invited to a game."""
-        return [{"id": i, "name": name, "icon": icon, "time": round(when),
+        """People this person has played with or invited to this game, and whether they are
+        invited.  The time is None for somebody they have not played with."""
+        return [{"id": i, "name": name, "icon": icon, "time": when and round(when),
                  "state": None if declined is None else "declined" if declined else "invited"}
                 for i, name, icon, when, declined in self.db.execute(
-                    "SELECT p.id, p.name, p.icon, f.time, i.declined FROM friends f"
-                    " JOIN people p ON p.id = f.friend"
+                    "SELECT p.id, p.name, p.icon, f.time, i.declined FROM people p"
+                    " LEFT JOIN friends f ON f.friend = p.id AND f.person = ?"
                     " LEFT JOIN invitations i ON i.person = p.id AND i.game = ?"
-                    " WHERE f.person = ? ORDER BY f.time DESC, p.id LIMIT ?", (room_id, person, MOST_FRIENDS))]
+                    " WHERE f.person IS NOT NULL OR i.sender = ?"
+                    " ORDER BY f.time IS NOT NULL, f.time DESC, p.id LIMIT ?",
+                    (person, room_id, person, MOST_FRIENDS))]
+
+    def players(self, person, search=""):
+        """People this person has played with, the latest first, or everybody whose name contains
+        `search`.  Each with their name, tank and the games won, lost and drawn against them."""
+        me, search = person or 0, search.casefold()
+        found = self.db.execute(
+            "SELECT p.id, p.name, p.icon, f.time FROM people p"
+            " LEFT JOIN friends f ON f.friend = p.id AND f.person = ?"
+            " WHERE p.id != ? AND instr(fold(p.name), ?)" + ("" if search else " AND f.person IS NOT NULL") +
+            " AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.person = ? AND b.other = p.id)"
+            " OR (b.person = p.id AND b.other = ?))"
+            " ORDER BY fold(p.name) = ? DESC, f.time IS NULL, f.time DESC, p.used DESC, p.id LIMIT ?",
+            (me, me, search, me, me, search, MOST_FOUND if search else MOST_FRIENDS)).fetchall()
+        return [{"id": i, "name": name, "icon": icon, "time": when and round(when), **self.record(me, i)}
+                for i, name, icon, when in found]
+
+    def record(self, person, other):
+        """How many games between these two the first one won, lost and drew."""
+        results = dict(self.db.execute("SELECT result, COUNT(*) FROM duels WHERE person = ? AND other = ?"
+                                       " GROUP BY result", (person, other)).fetchall())
+        return {"won": results.get(1, 0), "lost": results.get(-1, 0), "drawn": results.get(0, 0)}
+
+    def duels(self, person, other):
+        """The latest games between these two, as the first one sees them."""
+        columns = ("score", "other_score", "result", "rounds", "computers", "time")
+        return [dict(zip(columns, row)) for row in self.db.execute(
+            f"SELECT {', '.join(columns)} FROM duels WHERE person = ? AND other = ?"
+            " ORDER BY time DESC LIMIT ?", (person, other, MOST_DUELS))]
 
     def unfriend(self, person, other):
         """Neither can invite the other until they play together again."""
@@ -134,10 +194,15 @@ class Store:
             for a, b in ((person, other), (other, person)):
                 self.db.execute("DELETE FROM friends WHERE person = ? AND friend = ?", (a, b))
                 self.db.execute("DELETE FROM invitations WHERE person = ? AND sender = ?", (a, b))
+            self.db.execute("INSERT OR IGNORE INTO blocks VALUES (?, ?)", (person, other))
 
     def invite(self, sender, person, room_id):
-        """Returns False if they have not played together.  A refusal stays a refusal."""
-        if not self._one("SELECT 1 FROM friends WHERE person = ? AND friend = ?", sender, person):
+        """Returns False if there is no such person, or one of the two removed the other.
+        A refusal stays a refusal."""
+        if (person == sender or not self._one("SELECT 1 FROM people WHERE id = ?", person)
+                or self._one("SELECT 1 FROM blocks WHERE (person = ? AND other = ?) OR (person = ? AND other = ?)",
+                             sender, person, person, sender)
+                or self._one("SELECT COUNT(*) FROM invitations WHERE game = ?", room_id) >= MOST_INVITED):
             return False
         with self.db:
             self.db.execute("INSERT OR IGNORE INTO invitations (person, game, sender) VALUES (?, ?, ?)",
@@ -197,6 +262,7 @@ class Store:
         self.db.executemany("INSERT INTO players VALUES (?, ?)",
                             [(s["key"], room_id) for s in room.seats if s["key"]])
         self._add_highscores(room, time.time())
+        self._add_duel(room, time.time())
 
     def load(self, room_id):
         """The room, or None if it has been deleted."""
@@ -238,7 +304,9 @@ class Store:
         gone = self.db.execute("SELECT id FROM people WHERE used < ?", (now - KEEP_PEOPLE_SECONDS,)).fetchall()
         with self.db:
             for table, column in (("devices", "person"), ("friends", "person"), ("friends", "friend"),
-                                  ("invitations", "person"), ("invitations", "sender"), ("people", "id")):
+                                  ("invitations", "person"), ("invitations", "sender"),
+                                  ("blocks", "person"), ("blocks", "other"),
+                                  ("duels", "person"), ("duels", "other"), ("people", "id")):
                 self.db.executemany(f"DELETE FROM {table} WHERE {column} = ?", gone)
         for (room_id,) in self.db.execute(
                 "SELECT id FROM games WHERE used < ? OR (game IS NULL AND used < ?)",

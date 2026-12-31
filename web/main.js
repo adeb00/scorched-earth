@@ -134,7 +134,9 @@ async function unpack(msg) {
 
 function receive(msg) {
   if (msg.type === "key") {
-    current = { key: msg.key, code: msg.code, seen: 0 };
+    const { rival } = hello;           // chosen from the list of players
+    current = { key: msg.key, code: msg.code, seen: 0, shared: !!rival };
+    if (rival) send({ type: "invite", person: rival });
     invite("");
     mine.push(current);
     remember();
@@ -823,7 +825,10 @@ function ranks({ rows, left, over, quote }) {
     name.firstChild.style.background = field.colour(status.tanks[r.player].color);
     return make("tr", {}, ...cells("td", `${i + 1}`, name, `${r.wins}`, r.score.toLocaleString("en-US"), money(r.cash)));
   });
+  // How two people stand against each other, after a game without other people.
+  const other = game.players.findIndex((p, i) => p.human && i !== game.you);
   $("ranks-body").replaceChildren(
+    ...(over && status.record ? [versus(status.record, game.players[other].name)] : []),
     make("table", {}, make("thead", {}, make("tr", {}, ...cells("th", "#", "Player", "Survived", "Score", "Cash"))),
       make("tbody", {}, ...body)),
     ...(quote ? [make("blockquote", {}, `“${quote[0]}”`, make("cite", {}, quote[1]))] : []));
@@ -956,6 +961,95 @@ $("join").onsubmit = (event) => {
   else join(code.toUpperCase());
 };
 
+// ------------------------------------------------------------------- players
+// People you have played with, or everybody whose name matches the search.
+let asked = 0;                        // only the answer to the last question counts
+function ask(msg, answer, failed) {
+  const ws = new WebSocket(address);
+  let answered = false;
+  ws.onopen = () => ws.send(JSON.stringify({ type: "players", me: secret, ...msg }));
+  ws.onmessage = (event) => {
+    answered = true;
+    ws.close();
+    answer(JSON.parse(event.data));
+  };
+  ws.onclose = () => answered || failed();
+}
+
+function findPlayers() {
+  const search = $("search").value.trim(), number = ++asked;
+  const note = (textContent) => $("found").replaceChildren(make("p", { className: "note", textContent }));
+  ask({ search }, ({ players }) => {
+    if (number !== asked) return;
+    if (!players.length) {
+      return note(search ? "Nobody found. You can find people once they have started or joined a game."
+        : "People you play with appear here. Search a name to play against somebody new.");
+    }
+    $("found").replaceChildren(...players.map((p) => {
+      const played = p.won + p.lost + p.drawn;
+      return make("button", { onclick: () => showPlayer(p) }, tankPicture(p.icon, "#fc2828"), make("strong", { textContent: p.name }),
+        make("small", { textContent: p.time ? playedWhen(p.time) : "Not played yet" }),
+        played ? make("b", { textContent: `${p.won} – ${p.lost}`, ariaLabel: `${p.won} won, ${p.lost} lost` }) : null);
+    }));
+  }, () => number === asked && note("Could not reach the game server. Try again in a moment."));
+}
+
+function versus({ won, lost, drawn }, name) {
+  return make("p", { className: "versus", textContent:
+    `You ${won} – ${lost} ${name}${drawn ? ` (${drawn} ${drawn === 1 ? "draw" : "draws"})` : ""}` });
+}
+
+function showPlayer(player) {
+  const { id, name } = player, played = player.won + player.lost + player.drawn;
+  let games = null, text = "Loading…";
+  const cells = (tag, ...texts) => make("tr", {}, ...texts.map((t) => make(tag, {}, t)));
+  const fill = () => [
+    played ? versus(player, name) : make("p", { textContent: "You have not finished a game with just the two of you yet. Computer players may join in." }),
+    make("button", { className: "go", textContent: `Start game against ${name}`, onclick: () => challenge(id) }),
+    played && !games ? make("p", { className: "note", textContent: text }) : null,
+    games?.length ? make("table", {},
+      make("thead", {}, cells("th", "Date", "Result", "You", name, "Rounds", "Computers")),
+      make("tbody", {}, ...games.map((g) => cells("td", new Date(g.time * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }),
+        ["Lost", "Draw", "Won"][g.result + 1], g.score.toLocaleString("en-US"), g.other_score.toLocaleString("en-US"), `${g.rounds}`, `${g.computers}`)))) : null,
+  ];
+  sheet(name, fill);
+  const mySheet = redoSheet;
+  const update = () => $("sheet").open && redoSheet === mySheet && redoSheet();
+  if (played) {
+    ask({ person: id }, (msg) => {
+      games = msg.games;
+      update();
+    }, () => {
+      text = "Could not load the games.";
+      update();
+    });
+  }
+}
+
+// A new game with one place for this person, next to the computers of the last game.
+function challenge(rival) {
+  $("sheet").close();
+  hideBarsOnPhone();
+  const opponents = [HUMAN, ...choices.opponents.filter((kind) => kind !== HUMAN)];
+  connect({ type: "create", ...choices, opponents, rival });
+}
+
+$("to-players").onclick = () => {
+  $("search").value = "";
+  $("found").replaceChildren();
+  show("players");
+  findPlayers();
+};
+$("players-back").onclick = () => setup();
+let searchTimer;
+$("search").oninput = () => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(findPlayers, 250);
+};
+$("search").onkeydown = (event) => {
+  if (event.key === "Enter") $("search").blur();   // puts the keyboard away
+};
+
 // --------------------------------------------------------------------- lobby
 // How good a computer type is: up to five blocks, or a question mark.
 const skill = (kind) => blocks(art.computerChoices.find(([k]) => k === kind)[1]);
@@ -1040,7 +1134,7 @@ function openInvite() {
   send({ type: "friends" });
 }
 function friendList() {
-  if (!friends.length) return [make("p", { textContent: "After you have played with somebody, you can invite them here without a link." })];
+  if (!friends.length) return [make("p", { textContent: "People you have played with appear here. To invite somebody else without a link, start the game from Players on the start screen." })];
   const full = lobby.players.length > lobby.opponents.filter((kind) => kind === HUMAN).length;
   const notes = { invited: "Invited", declined: "Can't join", joined: "Joined" };
   return [

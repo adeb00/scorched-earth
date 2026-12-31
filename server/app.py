@@ -22,7 +22,7 @@ from scorch import weapons
 from scorch.turns import SaveFormatError, TurnError
 
 from . import assets
-from .rooms import Room, clean_name
+from .rooms import MAX_NAME, Room, clean_name
 from .store import Store
 
 WEB = Path(__file__).resolve().parent.parent / "web"
@@ -131,6 +131,8 @@ class Game:
                         if "decline" in msg:
                             await self.decline(msg)
                         await send(ws, await self.run(self._mine, msg))
+                    elif msg.get("type") == "players":
+                        await send(ws, await self.run(self._players, msg))
                     elif msg.get("type") in ("create", "join", "resume"):
                         self.leave(seat, ws)
                         seat = None
@@ -177,6 +179,16 @@ class Game:
                 found.append({"code": room.code, "from": sender, "names": [s["name"] for s in room.seats]})
         return found
 
+    def _players(self, msg):
+        """People to play against: those this person has played with, or the names found by a
+        search.  With `person`, the games against that one."""
+        me, search, other = secret_of(msg), msg.get("search"), msg.get("person")
+        person = me and self.store.person(me)
+        if type(other) is int and 0 < other < 2 ** 63:
+            return {"type": "duels", "games": self.store.duels(person, other) if person else []}
+        search = search.strip()[:MAX_NAME] if isinstance(search, str) else ""
+        return {"type": "players", "players": self.store.players(person, search) if person or search else []}
+
     async def decline(self, msg):
         """Turn an invitation down, and tell the sender if they are looking."""
         me, code = secret_of(msg), str(msg["decline"])
@@ -196,17 +208,17 @@ class Game:
         return {"type": "friends", "friends": [dict(f, state="joined") if f["id"] in joined else f for f in friends]}
 
     def _social(self, room_id, room, player, msg):
-        """Requests about the people somebody has played with, from the lobby."""
+        """Requests about friends and invitations, from the lobby."""
         person, other = room.seats[player].get("person"), msg.get("person")
         if msg["type"] != "friends":
-            if not person or type(other) is not int:
+            if not person or type(other) is not int or not 0 < other < 2 ** 63:
                 raise TurnError("choose somebody from the list")
             if msg["type"] == "unfriend":
                 self.store.unfriend(person, other)
             elif not room.open():
                 raise TurnError("every place in this game is taken")
             elif not self.store.invite(person, other, room_id):
-                raise TurnError("you can only invite people you have played with")
+                raise TurnError("you can't invite that player")
         return self._friends(room_id, room, person)
 
     def _identify(self, room_id, room, player, msg):
@@ -403,8 +415,14 @@ class Game:
         """Send a player the current state of the lobby or the game."""
         player = room.seat(me)
         if player is not None and me in self.people.get(room_id, {}):
-            view = (room.status, player, time.time()) if room.gs else (room.lobby, player)
+            view = (self._status, room, player) if room.gs else (room.lobby, player)
             await self.send_to(room_id, me, await self.run(*view))
+
+    def _status(self, room, player):
+        status, duel = room.status(player, time.time()), room.duel()
+        if duel:                            # how they stand after this game
+            status["record"] = self.store.record(duel[player][0], duel[1 - player][0])
+        return status
 
     async def tell_all(self, room_id, room):
         for me in list(self.people.get(room_id, {})):
