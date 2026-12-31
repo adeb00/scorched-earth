@@ -319,11 +319,7 @@ export class Field {
   tank(t, i, aim) {
     const { ctx } = this;
     const player = this.players[i];
-    if (!t.alive) {
-      ctx.fillStyle = "#282828";
-      ctx.fillRect(t.x - 7, t.y - 3, 14, 3);
-      return;
-    }
+    if (!t.alive) return;
     const colour = this.colour(t.color);
     const [x, y] = t.chute || [t.x, t.y];
     const angle = aim && i === this.you ? aim.angle : t.angle;
